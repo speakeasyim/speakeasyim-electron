@@ -1,0 +1,111 @@
+/* catppuccin-mocha.css */
+/* Catppuccin Mocha theme variable overrides */
+/* Palette: https://catppuccin.com/palette */
+:root {
+    --bg-color: #1e1e2e;           /* Base */
+    --text-color: #cdd6f4;         /* Text */
+    --primary-color: #fab387;      /* Peach — warm accent against cool base */
+    --primary-hover: #cba6f7;      /* Mauve */
+    --secondary-color: #7f849c;    /* Overlay1 */
+    --secondary-hover: #9399b2;    /* Overlay2 */
+    --border-color: #45475a;       /* Surface1 — visible against Surface0 buttons */
+    --input-bg: #181825;           /* Mantle */
+    --input-border: #313244;       /* Surface0 */
+    --fieldset-bg: #181825;        /* Mantle */
+    --tab-bg: #313244;             /* Surface0 */
+    --tab-text: #cdd6f4;           /* Text — maximum readability */
+    --tab-hover-bg: #45475a;       /* Surface1 */
+    --tab-active-bg: #585b70;      /* Surface2 — stands out from other buttons */
+    --tab-active-text: #cdd6f4;    /* Text */
+    --tab-active-border: #fab387;  /* Peach */
+    --status-text-color: #a6adc8;  /* Subtext0 */
+    --video-bg: #11111b;           /* Crust */
+    --video-header-bg: rgba(24, 24, 37, 0.8);   /* Mantle/alpha */
+    --video-header-text: #cdd6f4;  /* Text */
+    --close-button-bg: rgba(243, 139, 168, 0.7); /* Red/alpha */
+    --close-button-hover: rgba(243, 139, 168, 0.9); /* Red/alpha */
+    --resizer-bg: rgba(250, 179, 135, 0.5);      /* Peach/alpha */
+    --resizer-hover: rgba(250, 179, 135, 0.8);   /* Peach/alpha */
+    /* Semantic colors */
+    --text-light: #7f849c;         /* Overlay1 */
+    --hover-bg: #45475a;           /* Surface1 */
+    --bg-secondary: #181825;       /* Mantle */
+    --text-on-primary: #11111b;    /* Crust */
+    --status-online: #a6e3a1;      /* Green */
+    --status-connecting: #f9e2af;  /* Yellow */
+    --status-offline: #6c7086;     /* Overlay0 */
+    --status-busy: #f38ba8;        /* Red */
+    --error-color: #f38ba8;        /* Red */
+    --success-color: #a6e3a1;      /* Green */
+    --own-message-bg: rgba(250, 179, 135, 0.08); /* Peach/alpha */
+    /* Highlight & mention colors */
+    --highlight-color: #f9e2af;    /* Yellow */
+    --mention-color: #89b4fa;      /* Blue */
+    --mention-self-color: #f5c2e7; /* Pink — distinct from Peach primary */
+}
+
+/* Modal text overrides for dark mode */
+.modal__content,
+.modal__btn,
+.modal__title {
+    color: var(--text-color) !important;
+}
+
+/* Form element text override for dark mode */
+input,
+select,
+textarea,
+option {
+    color: var(--text-color);
+    background-color: var(--input-bg);
+}
+
+/* Dark mode audio testing buttons */
+.settings-audio-testing-buttons button {
+    background-color: var(--tab-bg) !important;
+    border-color: var(--tab-bg) !important;
+    color: var(--text-color) !important;
+}
+
+.settings-audio-testing-buttons button:hover {
+    background-color: var(--tab-hover-bg) !important;
+    border-color: var(--tab-hover-bg) !important;
+}
+
+.modal {
+    background-color: rgba(17, 17, 27, 0.8); /* Crust/alpha */
+}
+
+.modal-content {
+    background-color: var(--fieldset-bg);
+    color: var(--text-color);
+}
+
+/* Dark theme: code blocks & markdown */
+.message-text code {
+    background: rgba(255, 255, 255, 0.1) !important;
+}
+
+.message-text pre {
+    background: rgba(255, 255, 255, 0.05) !important;
+}
+
+.message-text table th {
+    background: var(--tab-bg) !important;
+}
+
+/* Sidebar section headers — more prominent for scannability */
+.dm-header h3,
+.dm-header h4 {
+    color: #9399b2; /* Overlay2 — brighter than Subtext0 default */
+    letter-spacing: 1px;
+}
+
+/* Scrollbar — more visible thumb against dark surfaces */
+::-webkit-scrollbar-thumb {
+    background: #585b70; /* Surface2 */
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #7f849c; /* Overlay1 */
+}

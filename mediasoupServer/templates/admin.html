@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Panel - Speakeasy.im</title>
+    <link rel="stylesheet" href="/stylesheets/icon-shim.css">
+    <link rel="stylesheet" href="/css/admin.css">
+    <script src="/js/theme-boot.js"></script>
+</head>
+<body>
+    <div class="header">
+        <button class="nav-toggle" id="adminNavToggle" type="button" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+        <h1>Admin Panel</h1>
+        <div class="user-menu">
+            <select id="adminThemeSelect" class="theme-select" aria-label="Theme"></select>
+            <span id="adminName">Loading...</span>
+            <button class="logout-btn" id="adminLogoutButton" type="button">Logout</button>
+        </div>
+    </div>
+    
+    <div class="container">
+        <nav class="sidebar" aria-label="Admin sections">
+            <div class="nav-group">
+                <div class="nav-group-title">Overview</div>
+                <a class="nav-item active section-link" href="/admin/dashboard" data-section="dashboard"><i class="fas fa-dashboard"></i>Dashboard</a>
+            </div>
+
+            <div class="nav-group">
+                <div class="nav-group-title">Access & Identity</div>
+                <a class="nav-item section-link" href="/admin/users" data-section="users"><i class="fas fa-users"></i>Users</a>
+                <a class="nav-item section-link" href="/admin/roles" data-section="roles"><i class="fas fa-shield"></i>Roles</a>
+                <a class="nav-item section-link" href="/admin/permissions" data-section="permissions"><i class="fas fa-key"></i>Permissions</a>
+                <a class="nav-item section-link" href="/admin/invites" data-section="invites"><i class="fas fa-envelope"></i>Invites</a>
+            </div>
+
+            <div class="nav-group">
+                <div class="nav-group-title">Content</div>
+                <a class="nav-item section-link" href="/admin/rooms" data-section="rooms"><i class="fas fa-home"></i>Rooms</a>
+                <a class="nav-item section-link" href="/admin/audit" data-section="audit"><i class="fas fa-list"></i>Audit Log</a>
+            </div>
+
+            <div class="nav-group">
+                <div class="nav-group-title">Operations</div>
+                <a class="nav-item section-link" href="/admin/telemetry" data-section="telemetry"><i class="fas fa-wave"></i>Telemetry</a>
+                <a class="nav-item section-link" href="/admin/serverMetrics" data-section="serverMetrics"><i class="fas fa-desktop"></i>Server Metrics</a>
+                <a class="nav-item section-link" href="/admin/recovery" data-section="recovery"><i class="fas fa-rotate"></i>Recovery</a>
+                <a class="nav-item section-link" href="/admin/settings" data-section="settings"><i class="fas fa-cog"></i>Settings</a>
+            </div>
+        </nav>
+        
+        <main class="main-content">
+            <!-- Dashboard Section -->
+            <section id="dashboard" class="section active">
+                <h2>Dashboard</h2>
+                <p id="migrationSnapshotPruning" role="status" hidden></p>
+                <div class="stats">
+                    <div class="stat-card">
+                        <span class="stat-value" id="totalUsers">-</span>
+                        <div class="stat-label">Total Users</div>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-value" id="pendingUsers">-</span>
+                        <div class="stat-label">Pending Approval</div>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-value" id="totalRooms">-</span>
+                        <div class="stat-label">Total Rooms</div>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-value" id="activeInvites">-</span>
+                        <div class="stat-label">Active Invites</div>
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <h3 class="mb-100">Quick Actions</h3>
+                    <a class="btn btn-primary section-link" href="/admin/users" data-section="users">Manage Users</a>
+                    <a class="btn btn-primary section-link" href="/admin/rooms" data-section="rooms">Manage Rooms</a>
+                    <a class="btn btn-secondary section-link" href="/admin/invites" data-section="invites">Create Invite</a>
+                </div>
+
+                <div class="card admin-refresh-only">
+                    <h3 class="mb-100">Priority Workflows</h3>
+                    <p class="muted mb-100">
+                        Focused paths for high-frequency admin workflows.
+                    </p>
+                    <div class="workflow-links">
+                        <a class="btn btn-secondary section-link" href="/admin/settings?workflow=social-auth" data-section="settings" data-workflow="social-auth">Social Auth</a>
+                        <a class="btn btn-secondary section-link" href="/admin/rooms?workflow=uploads" data-section="rooms" data-workflow="uploads">Uploads</a>
+                        <a class="btn btn-secondary section-link" href="/admin/settings?workflow=max-bitrate" data-section="settings" data-workflow="max-bitrate">Max Bitrate</a>
+                        <a class="btn btn-secondary section-link" href="/admin/settings?workflow=custom-emoji" data-section="settings" data-workflow="custom-emoji">Custom Emoji</a>
+                    </div>
+                </div>
+            </section>
+            
+            <!-- Users Section -->
+            <section id="users" class="section">
+                <h2>User Management</h2>
+                <div id="usersContent">
+                    <div class="loading">Loading users...</div>
+                </div>
+            </section>
+            
+            <!-- Roles Section -->
+            <section id="roles" class="section">
+                <h2>Role & Permission Management</h2>
+                <div id="rolesContent">
+                    <div class="loading">Loading roles...</div>
+                </div>
+            </section>
+            
+            <!-- Permissions Section -->
+            <section id="permissions" class="section">
+                <h2>Permission Management</h2>
+                <div id="permissionsContent">
+                    <div class="loading">Loading permissions...</div>
+                </div>
+            </section>
+            
+            <!-- Rooms Section -->
+            <section id="rooms" class="section">
+                <h2>Room Management</h2>
+                <div id="roomsContent">
+                    <div class="loading">Loading rooms...</div>
+                </div>
+            </section>
+            
+            <!-- Invites Section -->
+            <section id="invites" class="section">
+                <h2>Invite Management</h2>
+                <div id="invitesContent">
+                    <div class="loading">Loading invites...</div>
+                </div>
+            </section>
+            
+            <!-- Audit Log Section -->
+            <section id="audit" class="section">
+                <h2>Audit Log</h2>
+                <div id="auditContent">
+                    <div class="loading">Loading audit logs...</div>
+                </div>
+            </section>
+            
+            <!-- Settings Section -->
+            <section id="settings" class="section">
+                <h2>System Settings</h2>
+                <div id="settingsContent">
+                    <div class="loading">Loading settings...</div>
+                </div>
+            </section>
+
+            <!-- Telemetry Section -->
+            <section id="telemetry" class="section">
+                <h2>Stream Telemetry</h2>
+                <div id="telemetryContent">
+                    <div class="loading">Loading telemetry...</div>
+                </div>
+            </section>
+
+            <!-- Server Metrics Section -->
+            <section id="serverMetrics" class="section">
+                <h2>Server Performance Metrics</h2>
+                <p class="muted mb-100">Real-time server-side media statistics for diagnosing screen share hitching and performance issues.</p>
+                <div id="serverMetricsContent">
+                    <div class="loading">Connecting to server metrics...</div>
+                </div>
+            </section>
+
+            <!-- Recovery Section -->
+            <section id="recovery" class="section">
+                <h2>E2EE Recovery</h2>
+                <div id="recoveryContent">
+                    <div class="loading">Loading recovery controls...</div>
+                </div>
+            </section>
+        </main>
+    </div>
+    
+    <script type="module" src="/js/admin/main.js"></script>
+</body>
+</html>

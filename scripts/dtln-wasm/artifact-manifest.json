@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "upstream": {
+    "repository": "https://github.com/DataDog/dtln-rs",
+    "commit": "5bd53c00d3334615f9b03fa7775402ae2a39b616",
+    "sourceArchiveSha256": "afc9ce9764ac99da9b9c208915454df04ace436dc2f27cbdfbf0a2c33676c4c8",
+    "tfliteArchiveSha256": "411b44e9eb3f476401e2bf24650acd4f06e067a776881041eae2c36894e8f833",
+    "model1Sha256": "91281a38e80fe9fd330e28eda7e16fe4e483ee5199a3e687a099939013c25de0",
+    "model2Sha256": "7ae37ec802862d8a65b5cdabfbcbbe22caaf7cd39e79adf574d15837d1520830",
+    "tensorflowCommit": "a4dfb8d1a71385bd6d122e4f27f86dcebb96712d",
+    "tensorflowSourceArchiveSha256": "cb99f136dc5c89143669888a44bfdd134c086e1e2d9e36278c1eb0f03fe62d76",
+    "xnnpackCommit": "01c341b597504643081ff596d8ee755bf4c59c51",
+    "xnnpackSourceArchiveSha256": "6fb6ce81ded0edc9305b54b7b100c425a726d60ecbec765f99a732c1fdb1cded",
+    "flatbuffersCommit": "6df40a2471737b27271bdd9b900ab5f3aec746c7",
+    "flatbuffersSourceArchiveSha256": "4aa372a30703e1801514c95281966bbd7c8fb4029ab73af0d911d43ef1d3ab11",
+    "ruyCommit": "54774a7a2cf85963777289193629d4bd42de4a59",
+    "ruySourceArchiveSha256": "91993e7eb2aa56e62e9f4abc1158b2b46333574aa81f1a7431b06df80a42b7fa"
+  },
+  "toolchain": {
+    "rust": "1.88.0",
+    "rustImage": "rust@sha256:4727898c104ecd2e22d780925832502faee9fe4e70581b8572af081370b315a0",
+    "emscripten": "4.0.15",
+    "emscriptenImage": "emscripten/emsdk@sha256:27bc6267cb285223b8aebb7627bfebae7cb3ad2aaa0d5923b8aa5321793033e8"
+  },
+  "artifact": {
+    "path": "js/audio/vendor/dtln_rs.wasm",
+    "sha256": "58ab41c0d9cc6c5ef292867243c7972190a6a629a6fe192928045f3c6629c5fc",
+    "bytes": 6859130,
+    "imports": [
+      {
+        "module": "wasi_snapshot_preview1",
+        "name": "fd_write",
+        "kind": "function"
+      },
+      {
+        "module": "wasi_snapshot_preview1",
+        "name": "fd_seek",
+        "kind": "function"
+      },
+      {
+        "module": "wasi_snapshot_preview1",
+        "name": "environ_get",
+        "kind": "function"
+      },
+      {
+        "module": "wasi_snapshot_preview1",
+        "name": "environ_sizes_get",
+        "kind": "function"
+      },
+      {
+        "module": "wasi_snapshot_preview1",
+        "name": "random_get",
+        "kind": "function"
+      },
+      {
+        "module": "env",
+        "name": "__syscall_getcwd",
+        "kind": "function"
+      },
+      {
+        "module": "wasi_snapshot_preview1",
+        "name": "fd_close",
+        "kind": "function"
+      },
+      {
+        "module": "wasi_snapshot_preview1",
+        "name": "clock_time_get",
+        "kind": "function"
+      },
+      {
+        "module": "wasi_snapshot_preview1",
+        "name": "proc_exit",
+        "kind": "function"
+      }
+    ],
+    "exports": [
+      {
+        "name": "memory",
+        "kind": "memory"
+      },
+      {
+        "name": "dtln_create_wasm",
+        "kind": "function"
+      },
+      {
+        "name": "dtln_get_audio_buffer",
+        "kind": "function"
+      },
+      {
+        "name": "dtln_denoise_wasm",
+        "kind": "function"
+      },
+      {
+        "name": "dtln_destroy_wasm",
+        "kind": "function"
+      },
+      {
+        "name": "main",
+        "kind": "function"
+      },
+      {
+        "name": "_initialize",
+        "kind": "function"
+      }
+    ],
+    "features": [
+      "simd128"
+    ]
+  }
+}

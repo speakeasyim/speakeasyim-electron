@@ -1,0 +1,11 @@
+{
+  "history": [
+    {
+      "breaking": true,
+      "contractFingerprint": "5a224d41ed16ffe3a182cd78d91bfcbe0eb07be1f8bd587b0ab2beea7103497c",
+      "wireProtocolVersion": 1
+    }
+  ],
+  "wireCompatibilityEpoch": 1,
+  "wireProtocolVersion": 1
+}

@@ -1,0 +1,11 @@
+.git
+**/node_modules
+**/.env
+**/.env.*.local
+**/data
+**/target
+dist
+out
+electron-runtime
+native
+captureExtensionBuild

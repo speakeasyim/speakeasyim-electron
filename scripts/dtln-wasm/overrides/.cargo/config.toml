@@ -1,0 +1,15 @@
+[target.wasm32-unknown-emscripten]
+rustflags = [
+    "--remap-path-prefix=/workspace=src", "--remap-path-prefix=/usr/local/cargo=cargo", "--remap-path-prefix=/usr/local/rustup=rust",
+    "-C", "target-feature=+simd128",
+    "-C", "link-arg=--no-entry",
+    "-C", "link-arg=-O3",
+    "-C", "link-arg=-flto",
+    "-C", "link-arg=-msimd128",
+    "-C", "link-arg=-msse",
+    "-C", "link-arg=-fno-exceptions",
+    "-C", "link-arg=-sSTANDALONE_WASM=1",
+    "-C", "link-arg=-sFILESYSTEM=0",
+    "-C", "link-arg=-sDISABLE_EXCEPTION_CATCHING=1",
+    "-C", "link-arg=-sERROR_ON_UNDEFINED_SYMBOLS=1",
+]

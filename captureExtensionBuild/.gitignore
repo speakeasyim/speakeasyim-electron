@@ -1,0 +1,7 @@
+/build/
+/node_modules/
+/capture_addon_debug.log
+*.cso
+*.mp4
+*.wav
+*.m4s

@@ -1,0 +1,38 @@
+Allow prior-epoch application messages whose sender leaf has since changed
+
+mls-rs 0.55.2 added validate_sender_signature_key_from_prior_epoch to
+Group::decrypt_incoming_ciphertext: an application message from an older
+epoch is refused with MemberNotFound unless the current ratchet tree still
+holds the same signature key at the sender's leaf. That drops honest delayed
+messages from devices that were removed or whose leaf was reused, and breaks
+offline catch-up.
+
+Speakeasy attributes prior-epoch senders itself: decrypt_application_event_with_runtime
+(native/e2ee_mls/src/wasm_api.rs) reads the sender leaf's signing key from the
+stored epoch state and requires it to belong to the device named in the
+authenticated data. This patch removes only that one call. The signature over
+the content is still verified against the prior epoch's stored keys
+(verify_auth_content_signature with SignaturePublicKeysContainer::List). The
+public-message path (custom_proposal + prior_epoch_membership_key, not enabled
+here) is unchanged.
+
+Base: mls-rs 0.55.4 from crates.io (vcs sha1 39c3eb4c892adad470d0efc6507538287da260e2).
+Vendored copy: native/e2ee_mls/vendor/mls-rs-0.55.4, wired by [patch.crates-io]
+in native/e2ee_mls/Cargo.toml.
+
+--- a/src/group/mod.rs
++++ b/src/group/mod.rs
+@@ -1494,13 +1494,6 @@
+                 )
+                 .await?;
+ 
+-                validate_sender_signature_key_from_prior_epoch(
+-                    &self.state.public_tree,
+-                    &epoch.signature_public_keys,
+-                    &content.content.sender,
+-                )
+-                .await?;
+-
+                 Ok(content)
+             }
+ 

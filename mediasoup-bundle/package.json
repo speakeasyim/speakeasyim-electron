@@ -1,0 +1,26 @@
+{
+  "name": "mediasoup-bundle",
+  "version": "0.0.1",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "build": "webpack --config webpack.config.js --mode production",
+    "build:dev": "webpack --config webpack.config.js --mode development",
+    "upgrade:check": "npx npm-check-updates@latest",
+    "upgrade:apply": "npx npm-check-updates@latest -u && npx rimraf node_modules package-lock.json && npm install",
+    "postinstall": "patch --batch --forward --fuzz=0 -d node_modules -p1 -i ../transport-ownership.patch"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": "24.22.3"
+  },
+  "devDependencies": {
+    "mediasoup-client": "3.21.0",
+    "rimraf": "^6.0.1",
+    "terser-webpack-plugin": "^5.3.14",
+    "webpack": "^5.101.3",
+    "webpack-cli": "^6.0.1"
+  }
+}

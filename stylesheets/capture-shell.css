@@ -1,0 +1,1541 @@
+@font-face {
+    font-family: 'Departure Mono';
+    src: url('fonts/DepartureMono-Regular.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+body.capture-shell {
+    --capture-bg: var(--bg-primary, var(--bg-color));
+    --capture-surface: var(--bg-secondary, var(--fieldset-bg, var(--bg-color)));
+    --capture-panel: var(--bg-tertiary, var(--tab-bg, var(--fieldset-bg, var(--bg-color))));
+    --capture-panel-strong: var(--tab-hover-bg, color-mix(in srgb, var(--capture-panel) 84%, var(--capture-bg)));
+    --capture-line: var(--border-color);
+    --capture-base: var(--text-color);
+    --capture-faded: var(--text-muted, var(--text-light, var(--status-text-color, var(--secondary-color))));
+    --font-family: system-ui, -apple-system, 'SF Pro Display', sans-serif;
+    display: flex;
+    flex-direction: row;
+    min-height: 100vh;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--shell-bg, var(--capture-bg));
+    color: var(--capture-base);
+}
+
+body.capture-shell ::selection {
+    background: var(--selection-color, rgba(229, 230, 234, 0.14));
+}
+
+body.capture-shell *:focus,
+body.capture-shell *:focus-visible {
+    outline: none;
+    box-shadow: none;
+}
+
+body.capture-shell .app-header-bar {
+    width: 68px;
+    min-width: 68px;
+    height: 100vh;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 0;
+    border-right: 1px solid var(--capture-line);
+    background: var(--header-bg, var(--capture-bg));
+    box-shadow: none;
+}
+
+body.capture-shell .app-brand-mark {
+    width: 36px;
+    height: 36px;
+    margin-bottom: 0;
+    border: 1px solid var(--capture-faded);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--capture-base);
+    font-family: 'Departure Mono', monospace;
+    font-size: 20px;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+body.capture-shell .app-logo {
+    width: 56px;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--capture-base);
+    font-family: 'Departure Mono', monospace;
+    font-size: 9px;
+    line-height: 1.4;
+    letter-spacing: 0.18em;
+    text-align: center;
+}
+
+body.capture-shell .app-logo-wordmark {
+    display: block;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    color: inherit;
+}
+
+body.capture-shell .app-logo-lockup {
+    margin-top: 4px;
+    color: var(--capture-faded);
+    font-size: 8px;
+}
+
+body.capture-shell .app-header-bar .server-icon-strip {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    gap: 16px;
+    border-right: none;
+    box-shadow: none;
+}
+
+body.capture-shell .app-layout {
+    flex: 1;
+    min-width: 0;
+    height: 100vh;
+    background: var(--capture-bg);
+}
+
+body.capture-shell #serverSidebar {
+    position: relative;
+    flex: 0 0 0;
+    width: 0;
+    min-width: 0;
+    background: var(--sidebar-panel-bg, var(--capture-bg));
+    border-right: none;
+    z-index: 20;
+}
+
+body.capture-shell #serverSidebar.expanded {
+    flex-basis: 264px;
+    width: 264px;
+    min-width: 264px;
+    border-right: 1px solid var(--capture-line);
+}
+
+body.capture-shell .server-icon-strip {
+    width: 56px;
+    min-width: 56px;
+    padding: 16px 10px;
+    gap: 12px;
+    background: transparent;
+    border-right: none;
+    box-shadow: none;
+}
+
+body.capture-shell .server-icon-item,
+body.capture-shell .server-add-btn,
+body.capture-shell .server-channel-manage-btn,
+body.capture-shell .server-gear-btn {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+    border: 1px solid var(--capture-faded);
+    background: transparent;
+    color: var(--capture-faded);
+    box-shadow: none;
+    font-family: 'Departure Mono', monospace;
+    font-weight: 700;
+    text-transform: uppercase;
+    border-radius: 50% !important;
+    overflow: hidden;
+}
+
+body.capture-shell .server-icon-letter {
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    color: inherit;
+}
+
+body.capture-shell .server-icon-item:hover,
+body.capture-shell .server-add-btn:hover,
+body.capture-shell .server-channel-manage-btn:hover,
+body.capture-shell .server-gear-btn:hover,
+body.capture-shell .server-icon-item.selected {
+    transform: none;
+    background: var(--capture-panel);
+    border-color: var(--capture-base);
+    color: var(--capture-base);
+}
+
+body.capture-shell .server-icon-item.selected {
+    box-shadow: none;
+}
+
+body.capture-shell .server-status-dot {
+    border: 1px solid var(--capture-bg);
+}
+
+body.capture-shell .server-gear-btn {
+    margin-top: auto;
+    border: none;
+}
+
+body.capture-shell .server-sidebar-expanded {
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 100%;
+    background: var(--sidebar-panel-bg, var(--capture-bg));
+    padding: 0;
+}
+
+body.capture-shell .expanded-server-header {
+    margin: 0;
+    padding: 12px;
+    border-bottom: 1px solid var(--capture-line);
+    background: var(--capture-panel);
+    font-family: 'Departure Mono', monospace;
+    text-transform: uppercase;
+}
+
+body.capture-shell .expanded-server-name {
+    font-family: 'Departure Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+}
+
+body.capture-shell .expanded-server-host,
+body.capture-shell .expanded-server-status,
+body.capture-shell #sidebarAuthArea .auth-links a,
+body.capture-shell .expanded-auth-area .auth-links a {
+    color: var(--capture-faded);
+}
+
+body.capture-shell .expanded-server-status,
+body.capture-shell .server-reconnect-btn,
+body.capture-shell .server-disconnect-btn,
+body.capture-shell .server-edit-btn,
+body.capture-shell .server-remove-btn,
+body.capture-shell .expanded-auth-area #btn_logout {
+    width: calc(100% - 24px);
+    margin: 0 12px 8px;
+    border-radius: 0;
+    font-family: 'Departure Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+body.capture-shell .expanded-server-status {
+    margin: 12px;
+    padding: 8px 10px;
+    background: var(--capture-panel);
+}
+
+body.capture-shell #sidebarAuthArea,
+body.capture-shell .expanded-auth-area {
+    padding: 12px;
+}
+
+body.capture-shell #sidebarAuthArea .input-group label,
+body.capture-shell .expanded-auth-area .auth-form label {
+    font-family: 'Departure Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--capture-faded);
+}
+
+body.capture-shell #sidebarAuthArea input[type="text"],
+body.capture-shell #sidebarAuthArea input[type="email"],
+body.capture-shell #sidebarAuthArea input[type="password"],
+body.capture-shell #sidebarAuthArea input[type="number"],
+body.capture-shell .expanded-auth-area .auth-form input,
+body.capture-shell .add-server-form .input-group input {
+    background: var(--capture-panel);
+    border-color: var(--capture-line);
+    color: var(--capture-base);
+}
+
+body.capture-shell #mainContent {
+    background: var(--chat-panel-bg, var(--capture-bg));
+}
+
+body.capture-shell #chatView #chatTab {
+    background: transparent;
+}
+
+body.capture-shell .chat-content-columns {
+    border-top: none;
+    background: var(--chat-panel-bg, var(--capture-bg));
+}
+
+body.capture-shell .chat-sidebar {
+    width: 320px;
+    min-width: 320px;
+    flex: 0 0 320px;
+    background: var(--sidebar-panel-bg, var(--capture-bg));
+    border-right: 1px solid var(--capture-line);
+}
+
+body.capture-shell .channel-sidebar-title {
+    height: 36px;
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--capture-line);
+    border-bottom: 1px solid var(--capture-line);
+    color: var(--capture-base);
+    font-family: 'Departure Mono', monospace;
+    font-size: 14px;
+    font-weight: 400;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+body.capture-shell .sidebar-header {
+    min-height: 36px;
+    padding: 0 12px;
+    justify-content: space-evenly;
+    flex-wrap: wrap;
+    gap: 8px;
+    background: var(--capture-panel);
+    border-bottom: 1px solid var(--capture-line);
+}
+
+body.capture-shell .sidebar-header h3 {
+    display: none;
+    margin: 0;
+    height: 36px;
+    align-items: center;
+    color: var(--capture-faded);
+    font-family: 'Departure Mono', monospace;
+    font-size: 12px;
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+body.capture-shell .sidebar-header::before {
+    content: none;
+    display: none;
+}
+
+body.capture-shell .sidebar-header .room-action-btn.small {
+    width: 36px;
+    min-width: 36px;
+    flex: 0 0 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--capture-faded);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+body.capture-shell .pixel-icon {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+}
+
+body.capture-shell .sidebar-header .room-action-btn.small:hover {
+    background: var(--capture-panel);
+    color: var(--capture-base);
+}
+
+body.capture-shell .sidebar-header #btn_shareScreen.sharing,
+body.capture-shell .sidebar-header #btn_toggleCamera.sharing {
+    color: color-mix(in srgb, var(--capture-base) 84%, white 16%);
+}
+
+body.capture-shell .sidebar-header #btn_shareScreen.sharing:hover,
+body.capture-shell .sidebar-header #btn_toggleCamera.sharing:hover {
+    background: var(--capture-panel);
+    color: color-mix(in srgb, var(--capture-base) 92%, white 8%);
+}
+
+body.capture-shell .sidebar-header .room-action-btn.small.has-label .status-text,
+body.capture-shell .screen-share-watcher-summary {
+    display: none;
+}
+
+body.capture-shell .rooms-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+body.capture-shell .rooms-list-main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px;
+    overflow-y: auto;
+}
+
+body.capture-shell .capture-room-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+body.capture-shell .capture-room-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 0 2px;
+    color: var(--capture-faded);
+    font-family: 'Departure Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+body.capture-shell .capture-room-heading-icon {
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0;
+}
+
+body.capture-shell .capture-room-heading-svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+    fill: currentColor;
+}
+
+body.capture-shell .capture-room-heading h3 {
+    margin: 0;
+    color: inherit;
+    font: inherit;
+}
+
+body.capture-shell .capture-room-heading-label {
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+}
+
+body.capture-shell .private-invites-banner {
+    width: 100%;
+    margin: 4px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--primary-color);
+    background: color-mix(in srgb, var(--primary-color) 18%, transparent);
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+body.capture-shell .private-invites-banner[hidden] {
+    display: none;
+}
+
+body.capture-shell .room-tabs {
+    flex: 0 0 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    overflow: visible;
+}
+
+body.capture-shell .room-tabs ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+body.capture-shell .room-tabs ul ul {
+    margin-top: 3px;
+}
+
+body.capture-shell .room-tabs li {
+    margin: 0;
+}
+
+body.capture-shell .room-tabs ul ul li {
+    margin-bottom: 4px;
+}
+
+body.capture-shell .room-row {
+    gap: 0;
+    width: 100%;
+    min-width: 0;
+}
+
+body.capture-shell .room-tabs button[data-room-id] {
+    width: 100%;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 18px;
+    border: none;
+    border-left: 1px solid var(--capture-faded);
+    background: transparent;
+    color: var(--capture-base);
+    border-radius: 0;
+    box-shadow: none;
+    font-family: system-ui, sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+    justify-content: flex-start;
+    transition: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+body.capture-shell .room-tabs button[data-room-id]:hover,
+body.capture-shell .room-tabs button[data-room-id].active,
+body.capture-shell .room-row.active-voice-room button[data-room-id] {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 auto;
+    background: var(--capture-panel);
+    color: var(--capture-base);
+    border: none;
+    border-left: 1px solid var(--capture-base);
+    background-image: none;
+}
+
+body.capture-shell .room-tabs .room-info {
+    gap: 0;
+}
+
+body.capture-shell .room-tabs .room-icon,
+body.capture-shell .room-tabs .room-name-short {
+    display: none;
+}
+
+body.capture-shell .room-tabs .room-name {
+    font-family: system-ui, sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+body.capture-shell .room-peer-item {
+    min-height: 36px;
+    padding: 0 18px;
+}
+
+body.capture-shell .room-peer-identity {
+    min-width: 0;
+}
+
+body.capture-shell .room-peer-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+body.capture-shell .mute-button,
+body.capture-shell .watch-share-button,
+body.capture-shell .watch-webcam-button {
+    color: var(--capture-faded);
+    background: none;
+    border: none;
+    padding: 0;
+    margin: 0;
+    cursor: pointer;
+    width: 24px;
+    min-width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
+}
+
+body.capture-shell .mute-button:hover,
+body.capture-shell .watch-share-button:hover,
+body.capture-shell .watch-webcam-button:hover {
+    color: var(--capture-base);
+}
+
+body.capture-shell .dm-item,
+body.capture-shell .dm-item .dm-open,
+body.capture-shell .user-list-item,
+body.capture-shell .user-list-name {
+    font-family: system-ui, sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+}
+
+body.capture-shell .unread-badge {
+    background: transparent !important;
+    color: var(--capture-faded) !important;
+    font-family: 'Departure Mono', monospace;
+    font-size: 10px !important;
+    letter-spacing: 0.04em;
+}
+
+body.capture-shell .room-leave-button {
+    width: 40px;
+    min-width: 40px;
+    border: none;
+    background: transparent;
+    color: var(--capture-faded);
+}
+
+body.capture-shell .room-leave-button:hover,
+body.capture-shell .room-row.active-voice-room .room-leave-button,
+body.capture-shell .room-row.active-voice-room .room-leave-button:hover {
+    background: var(--capture-panel);
+    color: var(--capture-base);
+    border: none;
+}
+
+body.capture-shell .room-leave-icon {
+    width: 22px;
+    height: 22px;
+}
+
+body.capture-shell .dm-section,
+body.capture-shell .user-list-section {
+    border-top-color: var(--capture-line);
+}
+
+body.capture-shell .dm-section {
+    margin-top: auto;
+    padding: 16px;
+    background: var(--sidebar-panel-bg, var(--capture-bg));
+    gap: 8px;
+    overflow: hidden;
+}
+
+body.capture-shell .dm-section.dm-section-expanded {
+    height: min(90vh, calc(100% - 16px));
+}
+
+body.capture-shell .dm-header {
+    padding: 0;
+    cursor: pointer;
+}
+
+body.capture-shell .dm-section-content {
+    flex: 1 1 auto;
+    gap: 8px;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+body.capture-shell .dm-header h3,
+body.capture-shell .user-list-header h3 {
+    color: var(--capture-faded);
+    font-family: 'Departure Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+body.capture-shell .user-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    overflow: visible;
+}
+
+body.capture-shell .dm-section-toggle {
+    width: 24px;
+    height: 24px;
+    margin-left: auto;
+    border: none;
+    background: transparent;
+    color: var(--capture-faded);
+}
+
+body.capture-shell .dm-section-toggle:hover {
+    background: transparent;
+    color: var(--capture-base);
+}
+
+body.capture-shell .dm-section-toggle .pixel-icon {
+    width: 12px;
+    height: 12px;
+}
+
+body.capture-shell .dm-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+
+body.capture-shell .dm-group-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+body.capture-shell .dm-create-group-btn,
+body.capture-shell .dm-group-submit,
+body.capture-shell .dm-group-cancel,
+body.capture-shell .dm-group-member-chip {
+    border: 1px solid var(--capture-faded);
+    border-radius: 0;
+    background: transparent;
+    color: var(--capture-faded);
+    font-family: system-ui, sans-serif;
+}
+
+body.capture-shell .dm-create-group-btn:hover,
+body.capture-shell .dm-group-submit:hover,
+body.capture-shell .dm-group-cancel:hover,
+body.capture-shell .dm-group-member-chip:hover {
+    background: var(--capture-panel);
+    color: var(--capture-base);
+    border-color: var(--capture-base);
+}
+
+body.capture-shell .dm-item {
+    display: flex;
+    align-items: stretch;
+    min-height: 36px;
+    padding: 0;
+    gap: 0;
+}
+
+body.capture-shell .user-list-item {
+    min-height: 36px;
+    padding: 0 18px;
+    border-left: 1px solid var(--capture-faded);
+    border-radius: 0;
+    background: transparent;
+    color: var(--capture-base);
+    gap: 8px;
+    transition: none;
+}
+
+body.capture-shell .user-list-item:hover {
+    background: var(--capture-panel);
+    color: var(--capture-base);
+    border-left-color: var(--capture-base);
+}
+
+body.capture-shell .user-list-avatar {
+    width: 18px;
+    height: 18px;
+    border-color: var(--capture-faded);
+    color: var(--capture-base);
+    font-size: 9px;
+}
+
+body.capture-shell .user-call-btn {
+    width: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    margin-right: -18px;
+    padding: 0;
+    border: none;
+    border-left: 1px solid var(--capture-faded);
+    border-radius: 0;
+    background: transparent;
+    color: var(--capture-faded);
+    opacity: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: none;
+}
+
+body.capture-shell .user-list-item:hover .user-call-btn,
+body.capture-shell .user-call-btn:hover {
+    background: var(--capture-panel);
+    color: var(--capture-base);
+    border-left-color: var(--capture-base);
+}
+
+body.capture-shell .dm-item .dm-open {
+    width: 100%;
+    min-height: 36px;
+    padding: 0 18px;
+    border: none;
+    border-left: 1px solid var(--capture-faded);
+    background: transparent;
+    color: var(--capture-base);
+    justify-content: flex-start;
+    gap: 8px;
+    box-shadow: none;
+}
+
+body.capture-shell .dm-item:hover,
+body.capture-shell .dm-item.active {
+    background: transparent;
+    color: inherit;
+}
+
+body.capture-shell .dm-item:hover .dm-open,
+body.capture-shell .dm-item.active .dm-open {
+    background: var(--capture-panel);
+    color: var(--capture-base);
+    border-left-color: var(--capture-base);
+}
+
+body.capture-shell .dm-avatar {
+    width: 18px;
+    height: 18px;
+    border-color: var(--capture-faded);
+    color: var(--capture-base);
+    font-size: 9px;
+}
+
+body.capture-shell .dm-item .dm-open .dm-name {
+    font-family: system-ui, sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+}
+
+body.capture-shell .dm-meta {
+    margin-left: auto;
+    background: transparent;
+    color: var(--capture-faded);
+    font-family: 'Departure Mono', monospace;
+    font-size: 10px;
+}
+
+body.capture-shell .dm-unread-badge {
+    min-width: 0;
+    margin-left: auto;
+    padding: 0;
+    background: transparent;
+    color: var(--capture-faded);
+    font-family: 'Departure Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+}
+
+body.capture-shell .dm-item:hover .dm-unread-badge,
+body.capture-shell .dm-item.active .dm-unread-badge {
+    background: transparent;
+    color: var(--capture-base);
+}
+
+body.capture-shell .dm-call-btn {
+    width: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    border: none;
+    border-left: 1px solid var(--capture-faded);
+    border-radius: 0;
+    background: transparent;
+    color: var(--capture-faded);
+    opacity: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: none;
+}
+
+body.capture-shell .dm-item:hover .dm-call-btn,
+body.capture-shell .dm-item.active .dm-call-btn,
+body.capture-shell .dm-call-btn:hover {
+    background: var(--capture-panel);
+    color: var(--capture-base);
+    border-left-color: var(--capture-base);
+}
+
+body.capture-shell .dm-call-btn:disabled,
+body.capture-shell .dm-item:hover .dm-call-btn:disabled {
+    opacity: 0.35;
+    background: transparent;
+    color: var(--capture-faded);
+    border-left-color: var(--capture-faded);
+}
+
+body.capture-shell #dmUserSearch {
+    width: 100%;
+    height: 36px;
+    border: none;
+    background: var(--capture-panel);
+    color: var(--capture-base);
+    font-family: 'Departure Mono', monospace;
+    font-size: 14px;
+    text-transform: uppercase;
+    padding: 8px 10px;
+}
+
+body.capture-shell #dmUserSearch::placeholder,
+body.capture-shell #messageSearch::placeholder,
+body.capture-shell .message-editor .overtype-input::placeholder {
+    color: var(--capture-faded);
+    text-transform: uppercase;
+}
+
+body.capture-shell .chat-main {
+    background: var(--chat-panel-bg, var(--capture-bg));
+}
+
+body.capture-shell .chat-main-header,
+body.capture-shell #chatHeader {
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 0;
+    background: var(--capture-panel);
+    border-bottom: 1px solid var(--capture-line);
+}
+
+body.capture-shell .chat-main-header {
+    padding: 0 12px;
+    justify-content: flex-start;
+}
+
+body.capture-shell #chatHeader {
+    flex: 1;
+    min-width: 0;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+    overflow: hidden;
+    justify-content: flex-start;
+    border: none;
+    background: transparent;
+}
+
+body.capture-shell .chat-main-header .content-subtabs {
+    padding: 0;
+    gap: 0;
+    flex: 0 0 auto;
+    height: 100%;
+    align-items: center;
+}
+
+body.capture-shell .chat-main-header .subtab-button {
+    padding: 0;
+    height: 36px;
+    min-height: 36px;
+    border: none;
+    background: transparent;
+    color: var(--capture-faded);
+    font-family: 'Departure Mono', monospace;
+    font-size: 16px;
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    box-shadow: none;
+}
+
+body.capture-shell .chat-main-header .subtab-button:hover,
+body.capture-shell .chat-main-header .subtab-button.active {
+    background: transparent;
+    border: none;
+    color: var(--capture-base);
+    background-image: none;
+    box-shadow: none;
+}
+
+body.capture-shell .chat-main-header .subtab-button i {
+    display: none;
+}
+
+body.capture-shell .chat-main-header .subtab-button .subtab-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: currentColor;
+}
+
+body.capture-shell .chat-main-header .subtab-button .subtab-label {
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+}
+
+body.capture-shell .content-header-separator,
+body.capture-shell #chatHeader h3 {
+    margin: 0;
+    color: var(--capture-base);
+    font-family: 'Departure Mono', monospace;
+    font-size: 16px;
+    font-weight: 400;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+body.capture-shell .content-header-separator {
+    color: var(--capture-faded);
+    line-height: 1;
+}
+
+body.capture-shell .content-header-separator-title {
+    margin: 0;
+}
+
+body.capture-shell #chatHeader h3 {
+    min-width: 0;
+    line-height: 36px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+body.capture-shell .chat-header-controls {
+    margin-left: auto;
+    padding-left: 12px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 100%;
+    flex: 0 0 auto;
+}
+
+body.capture-shell .search-container {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    height: 100%;
+}
+
+body.capture-shell .clear-search-btn {
+    min-width: 36px;
+    height: 36px;
+    padding: 0 12px;
+    border: none;
+    background: transparent;
+    color: var(--capture-faded);
+    font-family: 'Departure Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+body.capture-shell .clear-search-btn {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 36px;
+    padding: 0;
+    background: var(--capture-line);
+}
+
+body.capture-shell .clear-search-btn:hover {
+    background: var(--capture-panel-strong);
+    color: var(--capture-base);
+}
+
+body.capture-shell .search-option {
+    height: 100%;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--capture-faded);
+    font-family: 'Departure Mono', monospace;
+    font-size: 16px;
+    text-transform: uppercase;
+}
+
+body.capture-shell #messageSearch {
+    width: 300px;
+    height: 100%;
+    padding: 4px 8px;
+    border: none;
+    border-radius: 0;
+    background-color: var(--capture-line);
+    color: var(--capture-base);
+    font-family: 'Departure Mono', monospace;
+    font-size: 16px;
+    text-transform: uppercase;
+}
+
+body.capture-shell .search-option input[type="checkbox"] {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    border: 1px solid var(--capture-faded);
+    background: transparent;
+}
+
+body.capture-shell .search-option input[type="checkbox"]:checked {
+    background: var(--capture-base);
+    box-shadow: inset 0 0 0 3px var(--capture-bg);
+}
+
+body.capture-shell #remoteStreamsSubtab,
+body.capture-shell #textChatSubtab {
+    background: var(--capture-bg);
+}
+
+body.capture-shell #remoteStreamsSubtab {
+    padding: 0;
+}
+
+body.capture-shell #remoteStreamsSubtab .remote-video-area {
+    padding: 16px;
+}
+
+body.capture-shell #remoteStreamsContainer {
+    border: 1px solid var(--capture-line);
+    background: var(--video-bg);
+}
+
+body.capture-shell .empty-state,
+body.capture-shell #noChannelSelected {
+    background: transparent;
+    color: var(--capture-faded);
+}
+
+body.capture-shell #remoteStreamsEmpty {
+    border: 1px dashed var(--capture-line);
+    background: var(--capture-panel-strong);
+}
+
+body.capture-shell .empty-state-title,
+body.capture-shell .empty-state-description,
+body.capture-shell #noChannelSelected p {
+    font-family: 'Departure Mono', monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+body.capture-shell .messages-container {
+    flex: 1;
+    min-height: 0;
+    padding: 16px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    background: var(--messages-bg, var(--capture-bg));
+}
+
+body.capture-shell .messages-list {
+    gap: 8px;
+}
+
+body.capture-shell .message-item {
+    max-width: 1200px;
+    padding: 8px;
+}
+
+body.capture-shell .message-item:hover {
+    background: var(--accent-weak-bg, var(--capture-panel));
+}
+
+body.capture-shell .message-avatar,
+body.capture-shell .inline-user-avatar {
+    border: 1px solid var(--capture-faded);
+    border-radius: 50% !important;
+    background: transparent;
+    background-image: none;
+    color: var(--capture-base);
+    font-family: 'Departure Mono', monospace;
+    font-size: 10px;
+}
+
+body.capture-shell .message-avatar {
+    width: 24px;
+    height: 24px;
+}
+
+body.capture-shell .inline-user-avatar {
+    width: 24px;
+    height: 24px;
+}
+
+body.capture-shell .message-item.own-message .message-content {
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+}
+
+body.capture-shell .message-header {
+    align-items: center;
+    gap: 10px;
+}
+
+body.capture-shell .message-author {
+    font-weight: 600;
+    color: var(--capture-base);
+}
+
+body.capture-shell .message-time {
+    font-size: 13px;
+    color: var(--capture-faded);
+}
+
+body.capture-shell .message-text {
+    padding-left: 0;
+    margin-top: 4px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--capture-base);
+}
+
+body.capture-shell .reply-btn,
+body.capture-shell .add-reaction-btn {
+    color: var(--capture-faded);
+}
+
+body.capture-shell .reply-btn .pixel-icon,
+body.capture-shell .add-reaction-btn .pixel-icon {
+    width: 16px;
+    height: 16px;
+}
+
+body.capture-shell .reply-btn:hover,
+body.capture-shell .add-reaction-btn:hover {
+    background: transparent;
+    color: var(--capture-base);
+}
+
+body.capture-shell .reaction {
+    color: var(--capture-faded);
+}
+
+body.capture-shell .reaction:hover,
+body.capture-shell .reaction.aggregated.user-reacted,
+body.capture-shell .reaction.aggregated.user-reacted:hover {
+    color: var(--capture-base);
+}
+
+body.capture-shell .messages-top-loader,
+body.capture-shell .new-messages-indicator {
+    align-self: center;
+    padding: 8px 12px;
+    border: 1px solid var(--capture-line);
+    background: var(--capture-panel);
+    color: var(--capture-faded);
+    box-shadow: none;
+    font-family: 'Departure Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+body.capture-shell .message-input-container {
+    padding: 0;
+    border-top: 1px solid var(--capture-line);
+    background: var(--capture-bg);
+}
+
+body.capture-shell .typing-indicator {
+    height: auto;
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--capture-line);
+    color: var(--capture-faded);
+    font-family: 'Departure Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+body.capture-shell .typing-dots .dot {
+    border-radius: 0;
+    background-color: var(--capture-faded);
+}
+
+body.capture-shell .message-input-wrapper {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    border: none;
+    background-image: none;
+    box-shadow: none;
+    transition: none;
+}
+
+body.capture-shell .message-input-wrapper:focus-within {
+    border-color: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+
+body.capture-shell #btn_sendMessage {
+    position: static;
+    width: 36px;
+    height: 36px;
+    border: none;
+    background: transparent;
+    color: var(--capture-base);
+    cursor: pointer;
+}
+
+body.capture-shell #btn_sendMessage:hover {
+    background: var(--capture-panel-strong);
+}
+
+body.capture-shell .message-editor {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+body.capture-shell .message-editor .overtype-container {
+    border: none !important;
+    background: transparent !important;
+}
+
+body.capture-shell .message-editor .overtype-wrapper {
+    min-height: 0 !important;
+    max-height: 240px !important;
+    background: var(--capture-panel) !important;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+body.capture-shell .message-editor .overtype-toolbar {
+    min-height: 36px;
+    border-bottom: 1px solid var(--capture-line) !important;
+    background: var(--capture-line) !important;
+    padding: 0 6px !important;
+    display: flex !important;
+    align-items: center !important;
+}
+
+body.capture-shell .message-editor .overtype-toolbar-button,
+body.capture-shell .message-editor .overtype-toolbar button {
+    width: 36px;
+    height: 36px;
+    padding: 0 !important;
+    background: transparent !important;
+    color: var(--capture-faded) !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex-shrink: 0;
+}
+
+body.capture-shell .message-editor .overtype-toolbar button svg,
+body.capture-shell .message-editor .overtype-toolbar-button svg {
+    width: 24px;
+    height: 24px;
+}
+
+body.capture-shell .message-editor .overtype-toolbar-button:hover,
+body.capture-shell .message-editor .overtype-toolbar button:hover,
+body.capture-shell .message-editor .overtype-toolbar-button.active {
+    background: var(--capture-panel-strong) !important;
+    color: var(--capture-base) !important;
+}
+
+body.capture-shell .message-editor .overtype-toolbar-separator {
+    height: 20px;
+    margin: 8px 2px;
+    background: var(--capture-faded);
+    opacity: 0.3;
+}
+
+body.capture-shell .message-editor .overtype-input,
+body.capture-shell .message-editor .overtype-preview {
+    min-height: 80px !important;
+    background: var(--capture-panel) !important;
+    color: var(--capture-base) !important;
+    padding: 8px 12px !important;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+body.capture-shell #attachmentPreview {
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--capture-line);
+    background: var(--capture-panel-strong);
+}
+
+body.capture-shell .emoji-picker {
+    border: 1px solid var(--capture-line);
+    background: var(--capture-panel-strong);
+    box-shadow: none;
+}
+
+body.capture-shell .emoji-search input,
+body.capture-shell .emoji-category-btn {
+    background: var(--capture-panel);
+    color: var(--capture-base);
+    border-color: var(--capture-line);
+}
+
+body.capture-shell #settingsPanel,
+body.capture-shell .modal-content,
+body.capture-shell .screenshare-modal-content {
+    background: var(--capture-bg);
+    border-color: var(--capture-line);
+}
+
+body.capture-shell #settingsPanel {
+    transition: none;
+}
+
+body.capture-shell #settingsPanel.open {
+    transform: translateX(0) !important;
+}
+
+body.capture-shell .settings-panel-header,
+body.capture-shell .modal-header,
+body.capture-shell .screenshare-modal-header {
+    background: var(--capture-panel);
+}
+
+body.capture-shell .settings-panel-header h2,
+body.capture-shell .modal-header h3,
+body.capture-shell .screenshare-modal-header h3 {
+    font-family: 'Departure Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+@media (max-width: 1180px) {
+    body.capture-shell .chat-sidebar {
+        width: 280px;
+        min-width: 280px;
+        flex-basis: 280px;
+    }
+
+    body.capture-shell #serverSidebar.expanded {
+        flex-basis: 224px;
+        width: 224px;
+        min-width: 224px;
+    }
+}
+
+@media (max-width: 640px) {
+    body.capture-shell .app-header-bar {
+        width: 68px;
+        min-width: 68px;
+    }
+
+    body.capture-shell .app-logo-lockup {
+        display: none;
+    }
+
+    body.capture-shell .chat-main-header {
+        padding: 0 8px;
+        gap: 8px;
+    }
+
+    body.capture-shell .chat-main-header .subtab-button,
+    body.capture-shell .chat-main-header .content-header-separator,
+    body.capture-shell #chatHeader h3 {
+        font-size: 14px;
+    }
+
+    body.capture-shell .content-header-separator-title {
+        margin: 0 8px;
+    }
+
+    body.capture-shell .chat-sidebar {
+        width: 72px;
+        min-width: 72px;
+        flex-basis: 72px;
+    }
+
+    body.capture-shell .channel-sidebar-title,
+    body.capture-shell .sidebar-header::before,
+    body.capture-shell .capture-room-heading,
+    body.capture-shell .dm-section,
+    body.capture-shell .room-tabs .no-rooms-message,
+    body.capture-shell .private-invites-banner {
+        display: none;
+    }
+
+    body.capture-shell .sidebar-header {
+        padding: 0;
+        justify-content: center;
+        gap: 0;
+    }
+
+    body.capture-shell .room-tabs .room-row.active-voice-room + ul {
+        display: block;
+        margin-top: 4px;
+        padding-left: 0;
+        border-left: none;
+        overflow: visible;
+    }
+
+    body.capture-shell .room-tabs .room-row.active-voice-room + ul .room-peer-item {
+        display: flex;
+        min-height: 28px;
+        padding-left: 0;
+        justify-content: center;
+    }
+
+    body.capture-shell .room-tabs .room-row.active-voice-room + ul .room-peer-name,
+    body.capture-shell .room-tabs .room-row.active-voice-room + ul .room-peer-actions {
+        display: none;
+    }
+
+    body.capture-shell .room-tabs .room-row.active-voice-room + ul .room-peer-identity {
+        min-width: 0;
+        justify-content: center;
+    }
+
+    body.capture-shell .room-tabs .room-info {
+        justify-content: center;
+        width: 100%;
+    }
+
+    body.capture-shell .room-tabs .room-name {
+        display: none;
+    }
+
+    body.capture-shell .room-tabs .room-name-short {
+        display: block;
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 1;
+    }
+}
+
+@media (max-width: 480px) {
+    body.capture-shell .app-header-bar {
+        width: 48px;
+        min-width: 48px;
+        gap: 10px;
+        padding: 10px 0;
+    }
+
+    body.capture-shell .chat-sidebar {
+        width: 56px;
+        min-width: 56px;
+        flex-basis: 56px;
+    }
+
+    body.capture-shell #serverSidebar.expanded {
+        position: fixed;
+        left: 48px;
+        top: 0;
+        height: 100vh;
+        width: min(264px, calc(100vw - 48px));
+        min-width: 0;
+        z-index: 30;
+        border-right: 1px solid var(--capture-line);
+        box-shadow: 8px 0 24px rgba(0, 0, 0, 0.35);
+    }
+
+    body.capture-shell .chat-main-header {
+        padding: 0 6px;
+        gap: 6px;
+    }
+
+    body.capture-shell .content-header-separator-title {
+        margin: 0 4px;
+    }
+}

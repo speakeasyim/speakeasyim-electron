@@ -1,0 +1,1104 @@
+--- a/awaitqueue/lib/AwaitQueue.js
++++ b/awaitqueue/lib/AwaitQueue.js
+@@ -5,6 +5,7 @@
+ const errors_1 = require("./errors");
+ const logger = new Logger_1.Logger('AwaitQueue');
+ class AwaitQueue {
++    #ownedStopErrors = new WeakSet();
+     // Queue of pending tasks (map of PendingTasks indexed by id).
+     pendingTasks = new Map();
+     // Incrementing PendingTask id.
+@@ -110,11 +111,18 @@
+         logger.debug('stop()');
+         for (const pendingTask of this.pendingTasks.values()) {
+             logger.debug(`stop() | stopping task [name:${pendingTask.name}]`);
+-            pendingTask.reject(new errors_1.AwaitQueueStoppedError(), {
++            const error = this.createOwnedStopError();
++            pendingTask.reject(error, {
+                 canExecuteNextTask: false,
+             });
+         }
+     }
++    createOwnedStopError() {
++        const error = new errors_1.AwaitQueueStoppedError();
++        this.#ownedStopErrors.add(error);
++        return error;
++    }
++    isOwnedStopError(error) { return this.#ownedStopErrors.has(error); }
+     remove(taskIdx) {
+         logger.debug(`remove() [taskIdx:${taskIdx}]`);
+         const pendingTask = Array.from(this.pendingTasks.values())[taskIdx];
+--- a/mediasoup-client/lib/Device.js
++++ b/mediasoup-client/lib/Device.js
+@@ -284,7 +284,7 @@
+      * @throws {InvalidStateError} if not loaded.
+      * @throws {TypeError} if wrong arguments.
+      */
+-    createSendTransport({ id, iceParameters, iceCandidates, dtlsParameters, sctpParameters, iceServers, iceTransportPolicy, additionalSettings, appData, }) {
++    createSendTransport({ id, iceParameters, iceCandidates, dtlsParameters, sctpParameters, iceServers, iceTransportPolicy, additionalSettings, operationScope, appData, }) {
+         logger.debug('createSendTransport()');
+         return this.createTransport({
+             direction: 'send',
+@@ -296,6 +296,7 @@
+             iceServers,
+             iceTransportPolicy,
+             additionalSettings,
++            operationScope,
+             appData,
+         });
+     }
+@@ -305,7 +306,7 @@
+      * @throws {InvalidStateError} if not loaded.
+      * @throws {TypeError} if wrong arguments.
+      */
+-    createRecvTransport({ id, iceParameters, iceCandidates, dtlsParameters, sctpParameters, iceServers, iceTransportPolicy, additionalSettings, appData, }) {
++    createRecvTransport({ id, iceParameters, iceCandidates, dtlsParameters, sctpParameters, iceServers, iceTransportPolicy, additionalSettings, operationScope, appData, }) {
+         logger.debug('createRecvTransport()');
+         return this.createTransport({
+             direction: 'recv',
+@@ -317,10 +318,11 @@
+             iceServers,
+             iceTransportPolicy,
+             additionalSettings,
++            operationScope,
+             appData,
+         });
+     }
+-    createTransport({ direction, id, iceParameters, iceCandidates, dtlsParameters, sctpParameters, iceServers, iceTransportPolicy, additionalSettings, appData, }) {
++    createTransport({ direction, id, iceParameters, iceCandidates, dtlsParameters, sctpParameters, iceServers, iceTransportPolicy, additionalSettings, operationScope, appData, }) {
+         if (!this._loaded) {
+             throw new errors_1.InvalidStateError('not loaded');
+         }
+@@ -353,6 +355,7 @@
+             iceServers,
+             iceTransportPolicy,
+             additionalSettings,
++            operationScope,
+             appData,
+             handlerFactory: this._handlerFactory,
+             getSendExtendedRtpCapabilities: this._getSendExtendedRtpCapabilities,
+--- a/mediasoup-client/lib/Producer.js
++++ b/mediasoup-client/lib/Producer.js
+@@ -34,9 +34,13 @@
+     _appData;
+     // Observer instance.
+     _observer = new enhancedEvents_1.EnhancedEventEmitter();
+-    constructor({ id, localId, rtpSender, track, rtpParameters, stopTracks, disableTrackOnPause, zeroRtpOnPause, appData, }) {
++    constructor({ id, localId, rtpSender, track, rtpParameters, stopTracks, disableTrackOnPause, zeroRtpOnPause, assertOperationAdmission, isOwnedOperationCancellation, appData, }) {
+         super();
+         logger.debug('constructor()');
++        if (typeof assertOperationAdmission !== 'function') throw new TypeError('Producer requires assertOperationAdmission');
++        if (typeof isOwnedOperationCancellation !== 'function') throw new TypeError('Producer requires isOwnedOperationCancellation');
++        this.assertOperationAdmission = assertOperationAdmission;
++        this.isOwnedOperationCancellation = isOwnedOperationCancellation;
+         this._id = id;
+         this._localId = localId;
+         this._rtpSender = rtpSender;
+@@ -186,7 +190,10 @@
+         if (this._zeroRtpOnPause) {
+             new Promise((resolve, reject) => {
+                 this.safeEmit('@pause', resolve, reject);
+-            }).catch(() => { });
++            }).catch(error => {
++                if (this.isOwnedOperationCancellation(error)) logger.debug('pause() | owner retired');
++                else logger.error('pause() | failed:', error);
++            });
+         }
+         // Emit observer event.
+         this._observer.safeEmit('pause');
+@@ -207,7 +214,10 @@
+         if (this._zeroRtpOnPause) {
+             new Promise((resolve, reject) => {
+                 this.safeEmit('@resume', resolve, reject);
+-            }).catch(() => { });
++            }).catch(error => {
++                if (this.isOwnedOperationCancellation(error)) logger.debug('resume() | owner retired');
++                else logger.error('resume() | failed:', error);
++            });
+         }
+         // Emit observer event.
+         this._observer.safeEmit('resume');
+@@ -239,6 +249,7 @@
+         await new Promise((resolve, reject) => {
+             this.safeEmit('@replacetrack', track, resolve, reject);
+         });
++        this.assertOperationAdmission('producer-replaceTrack-completion');
+         // Destroy the previous track.
+         this.destroyTrack();
+         // Set the new track.
+@@ -274,7 +285,8 @@
+         }
+         await new Promise((resolve, reject) => {
+             this.safeEmit('@setmaxspatiallayer', spatialLayer, resolve, reject);
+-        }).catch(() => { });
++        });
++        this.assertOperationAdmission('producer-setMaxSpatialLayer-completion');
+         this._maxSpatialLayer = spatialLayer;
+     }
+     async setRtpEncodingParameters(params) {
+@@ -287,6 +299,7 @@
+         await new Promise((resolve, reject) => {
+             this.safeEmit('@setrtpencodingparameters', params, resolve, reject);
+         });
++        this.assertOperationAdmission('producer-setRtpEncodingParameters-completion');
+     }
+     onTrackEnded() {
+         logger.debug('track "ended" event');
+--- a/mediasoup-client/lib/Transport.js
++++ b/mediasoup-client/lib/Transport.js
+@@ -109,15 +109,17 @@
+     _consumerResumeInProgress = false;
+     // Consumers pending to be closed.
+     _pendingCloseConsumers = new Map();
++    _operationOutcomes = new WeakMap();
+     // Consumer close in progress flag.
+     _consumerCloseInProgress = false;
+     // Observer instance.
+     _observer = new enhancedEvents_1.EnhancedEventEmitter();
+-    constructor({ direction, id, iceParameters, iceCandidates, dtlsParameters, sctpParameters, iceServers, iceTransportPolicy, additionalSettings, appData, handlerFactory, getSendExtendedRtpCapabilities, recvRtpCapabilities, canProduceByKind, }) {
++    constructor({ direction, id, iceParameters, iceCandidates, dtlsParameters, sctpParameters, iceServers, iceTransportPolicy, additionalSettings, operationScope, appData, handlerFactory, getSendExtendedRtpCapabilities, recvRtpCapabilities, canProduceByKind, }) {
+         super();
+         logger.debug('constructor() [id:%s, direction:%s]', id, direction);
+         this._id = id;
+         this._direction = direction;
++        this._operationScope = operationScope;
+         this._getSendExtendedRtpCapabilities = getSendExtendedRtpCapabilities;
+         this._recvRtpCapabilities = recvRtpCapabilities;
+         this._canProduceByKind = canProduceByKind;
+@@ -147,6 +149,22 @@
+             iceServers,
+             iceTransportPolicy,
+             additionalSettings: clonedAdditionalSettings,
++            assertOperationAdmission: stage => this.assertOperationAdmission(stage),
++            waitForOperation: async (stage, start) => {
++                try {
++                    const result = await operationScope.wait(stage, () => Promise.resolve(start()).catch(error => {
++                        const outcome = this._operationOutcomes.get(error);
++                        if (outcome) return outcome;
++                        throw error;
++                    }));
++                    if (result && this._operationOutcomes.get(result.error) === result) throw result.error;
++                    return result;
++                }
++                catch (error) {
++                    if (operationScope.isCancellation(error)) throw this._awaitQueue.createOwnedStopError();
++                    throw error;
++                }
++            },
+             getSendExtendedRtpCapabilities: this._getSendExtendedRtpCapabilities,
+         });
+         this._appData = appData ?? {};
+@@ -206,12 +224,29 @@
+     /**
+      * Close the Transport.
+      */
++    assertOperationAdmission(stage) {
++        if (this.admitOperation(stage)) throw this._awaitQueue.createOwnedStopError();
++    }
++    registerOperationOutcome(error, result) {
++        if (!(error instanceof Error) || !Object.isFrozen(result) || !['refused', 'target-gone', 'cancelled'].includes(result.disposition)) {
++            throw new TypeError('Transport requires a typed operation outcome');
++        }
++        this._operationOutcomes.set(error, Object.freeze({ result, error }));
++        return error;
++    }
++    isOwnedOperationCancellation(error) { return this._awaitQueue.isOwnedStopError(error) || this._operationScope.isCancellation(error); }
++    admitOperation(stage) {
++        if (!this._closed) return null;
++        logger.debug('transport owner retired before continuation [stage:%s]', stage);
++        return Object.freeze({ disposition: 'target-gone', reason: 'sdk-transport-retired', value: null, failure: null });
++    }
+     close() {
+         if (this._closed) {
+             return;
+         }
+         logger.debug('close()');
+         this._closed = true;
++        for (const task of this._pendingConsumerTasks.splice(0)) task.reject(this._awaitQueue.createOwnedStopError());
+         // Stop the AwaitQueue.
+         this._awaitQueue.stop();
+         // Close the handler.
+@@ -254,7 +289,9 @@
+         if (this._closed) {
+             throw new errors_1.InvalidStateError('closed');
+         }
+-        return this._handler.getTransportStats();
++        const stats = await this._handler.getTransportStats();
++        this.assertOperationAdmission('transport-stats-publication');
++        return stats;
+     }
+     /**
+      * Restart ICE connection.
+@@ -270,6 +307,7 @@
+         // Enqueue command.
+         await this._awaitQueue.push(async () => {
+             await this._handler.restartIce(iceParameters);
++                this.assertOperationAdmission('handler-restartIce-completion');
+         }, 'transport.restartIce()');
+     }
+     /**
+@@ -286,6 +324,7 @@
+         // Enqueue command.
+         await this._awaitQueue.push(async () => {
+             await this._handler.updateIceServers(iceServers);
++                this.assertOperationAdmission('handler-updateIceServers-completion');
+         }, 'transport.updateIceServers()');
+     }
+     /**
+@@ -373,6 +412,8 @@
+                 codec,
+                 onRtpSender,
+             });
++            const retired = this.admitOperation('producer-signaling');
++            if (retired) throw this._awaitQueue.createOwnedStopError();
+             try {
+                 // This will fill rtpParameters's missing fields with default values.
+                 ortc.validateAndNormalizeRtpParameters(rtpParameters);
+@@ -383,6 +424,8 @@
+                         appData,
+                     }, resolve, reject);
+                 });
++                const retired = this.admitOperation('producer-publication');
++                if (retired) throw this._awaitQueue.createOwnedStopError();
+                 const producer = new Producer_1.Producer({
+                     id,
+                     localId,
+@@ -392,6 +435,8 @@
+                     stopTracks,
+                     disableTrackOnPause,
+                     zeroRtpOnPause,
++                    assertOperationAdmission: stage => this.assertOperationAdmission(stage),
++                    isOwnedOperationCancellation: error => this.isOwnedOperationCancellation(error),
+                     appData,
+                 });
+                 this._producers.set(producer.id, producer);
+@@ -401,7 +446,10 @@
+                 return producer;
+             }
+             catch (error) {
+-                this._handler.stopSending(localId).catch(() => { });
++                if (!this.admitOperation('producer-failure-disposal')) this._handler.stopSending(localId).catch(error => {
++                    if (this.isOwnedOperationCancellation(error)) logger.debug('producer failure disposal cancelled by owner retirement');
++                    else logger.error('producer failure disposal failed:%o', error);
++                });
+                 throw error;
+             }
+         }, 'transport.produce()')
+@@ -511,6 +559,11 @@
+                     protocol,
+                 },
+             });
++            const retired = this.admitOperation('data-producer-signaling');
++            if (retired) {
++                dataChannel.close();
++                throw this._awaitQueue.createOwnedStopError();
++            }
+             // This will fill sctpStreamParameters's missing fields with default values.
+             ortc.validateAndNormalizeSctpStreamParameters(sctpStreamParameters);
+             const { id } = await new Promise((resolve, reject) => {
+@@ -521,6 +574,11 @@
+                     appData,
+                 }, resolve, reject);
+             });
++            const retiredBeforePublication = this.admitOperation('data-producer-publication');
++            if (retiredBeforePublication) {
++                dataChannel.close();
++                throw this._awaitQueue.createOwnedStopError();
++            }
+             const dataProducer = new DataProducer_1.DataProducer({
+                 id,
+                 dataChannel,
+@@ -574,6 +632,11 @@
+                 label,
+                 protocol,
+             });
++            const retired = this.admitOperation('data-consumer-publication');
++            if (retired) {
++                dataChannel.close();
++                throw this._awaitQueue.createOwnedStopError();
++            }
+             const dataConsumer = new DataConsumer_1.DataConsumer({
+                 id,
+                 dataProducerId,
+@@ -590,6 +653,11 @@
+     }
+     getDataChannelMaxMessageSize() {
+         return this._handler.getDataChannelMaxMessageSize();
++    }
++    createConsumerResult(task, result) {
++        const { id, producerId, rtpParameters, appData } = task.consumerOptions;
++        const { localId, rtpReceiver, track } = result;
++        return new Consumer_1.Consumer({ id, localId, producerId, rtpReceiver, track, rtpParameters, appData });
+     }
+     // This method is guaranteed to never throw.
+     createPendingConsumers() {
+@@ -619,20 +687,16 @@
+             }
+             try {
+                 const results = await this._handler.receive(optionsList);
++                const retired = this.admitOperation('consumer-publication');
++                if (retired) {
++                    for (let idx = 0; idx < results.length; ++idx) pendingConsumerTasks[idx].resolve(this.createConsumerResult(pendingConsumerTasks[idx], results[idx]));
++                    return retired;
++                }
+                 for (let idx = 0; idx < results.length; ++idx) {
+                     const task = pendingConsumerTasks[idx];
+                     const result = results[idx];
+-                    const { id, producerId, kind, rtpParameters, appData } = task.consumerOptions;
+-                    const { localId, rtpReceiver, track } = result;
+-                    const consumer = new Consumer_1.Consumer({
+-                        id,
+-                        localId,
+-                        producerId,
+-                        rtpReceiver,
+-                        track,
+-                        rtpParameters,
+-                        appData: appData,
+-                    });
++                    const { kind } = task.consumerOptions;
++                    const consumer = this.createConsumerResult(task, result);
+                     this._consumers.set(consumer.id, consumer);
+                     this.handleConsumer(consumer);
+                     // If this is the first video Consumer and the Consumer for RTP probation
+@@ -654,6 +718,8 @@
+             }
+             // If RTP probation must be handled, do it now.
+             if (videoConsumerForProbator) {
++                const retired = this.admitOperation('probation-start');
++                if (retired) return retired;
+                 try {
+                     const probatorRtpParameters = ortc.generateProbatorRtpParameters(videoConsumerForProbator.rtpParameters);
+                     await this._handler.receive([
+@@ -663,23 +729,34 @@
+                             rtpParameters: probatorRtpParameters,
+                         },
+                     ]);
++                    const retired = this.admitOperation('probation-publication');
++                    if (retired) return retired;
+                     logger.debug('createPendingConsumers() | Consumer for RTP probation created');
+                     this._probatorConsumerCreated = true;
+                 }
+                 catch (error) {
+-                    logger.error('createPendingConsumers() | failed to create Consumer for RTP probation:%o', error);
++                    if (this.isOwnedOperationCancellation(error)) {
++                        logger.debug('createPendingConsumers() | RTP probation cancelled by its transport owner');
++                    } else {
++                        logger.error('createPendingConsumers() | failed to create Consumer for RTP probation:%o', error);
++                    }
+                 }
+             }
+         }, 'transport.createPendingConsumers()')
+             .then(() => {
+             this._consumerCreationInProgress = false;
++            const retired = this.admitOperation('consumer-directory-refresh');
++            if (retired) return retired;
+             // There are pending Consumer tasks, enqueue their creation.
+             if (this._pendingConsumerTasks.length > 0) {
+                 this.createPendingConsumers();
+             }
+         })
+             // NOTE: We only get here when the await queue is closed.
+-            .catch(() => { });
++            .catch(error => {
++                if (this.isOwnedOperationCancellation(error)) logger.debug('transport queue cancelled by owner retirement');
++                else logger.error('transport queue failed:%o', error);
++            });
+     }
+     pausePendingConsumers() {
+         this._consumerPauseInProgress = true;
+@@ -695,9 +772,11 @@
+             try {
+                 const localIds = pendingPauseConsumers.map(consumer => consumer.localId);
+                 await this._handler.pauseReceiving(localIds);
++                this.assertOperationAdmission('handler-pauseReceiving-completion');
+             }
+             catch (error) {
+-                logger.error('pausePendingConsumers() | failed to pause Consumers:', error);
++                if (this.isOwnedOperationCancellation(error)) logger.debug('pausePendingConsumers() | owner retired');
++                else logger.error('pausePendingConsumers() | failed to pause Consumers:', error);
+             }
+         }, 'transport.pausePendingConsumers()')
+             .then(() => {
+@@ -708,7 +787,10 @@
+             }
+         })
+             // NOTE: We only get here when the await queue is closed.
+-            .catch(() => { });
++            .catch(error => {
++                if (this.isOwnedOperationCancellation(error)) logger.debug('transport queue cancelled by owner retirement');
++                else logger.error('transport queue failed:%o', error);
++            });
+     }
+     resumePendingConsumers() {
+         this._consumerResumeInProgress = true;
+@@ -724,9 +806,11 @@
+             try {
+                 const localIds = pendingResumeConsumers.map(consumer => consumer.localId);
+                 await this._handler.resumeReceiving(localIds);
++                this.assertOperationAdmission('handler-resumeReceiving-completion');
+             }
+             catch (error) {
+-                logger.error('resumePendingConsumers() | failed to resume Consumers:', error);
++                if (this.isOwnedOperationCancellation(error)) logger.debug('resumePendingConsumers() | owner retired');
++                else logger.error('resumePendingConsumers() | failed to resume Consumers:', error);
+             }
+         }, 'transport.resumePendingConsumers()')
+             .then(() => {
+@@ -737,7 +821,10 @@
+             }
+         })
+             // NOTE: We only get here when the await queue is closed.
+-            .catch(() => { });
++            .catch(error => {
++                if (this.isOwnedOperationCancellation(error)) logger.debug('transport queue cancelled by owner retirement');
++                else logger.error('transport queue failed:%o', error);
++            });
+     }
+     closePendingConsumers() {
+         this._consumerCloseInProgress = true;
+@@ -752,9 +839,11 @@
+             this._pendingCloseConsumers.clear();
+             try {
+                 await this._handler.stopReceiving(pendingCloseConsumers.map(consumer => consumer.localId));
++                this.assertOperationAdmission('handler-stopReceiving-completion');
+             }
+             catch (error) {
+-                logger.error('closePendingConsumers() | failed to close Consumers:', error);
++                if (this.isOwnedOperationCancellation(error)) logger.debug('closePendingConsumers() | owner retired');
++                else logger.error('closePendingConsumers() | failed to close Consumers:', error);
+             }
+         }, 'transport.closePendingConsumers()')
+             .then(() => {
+@@ -765,7 +854,10 @@
+             }
+         })
+             // NOTE: We only get here when the await queue is closed.
+-            .catch(() => { });
++            .catch(error => {
++                if (this.isOwnedOperationCancellation(error)) logger.debug('transport queue cancelled by owner retirement');
++                else logger.error('transport queue failed:%o', error);
++            });
+     }
+     handleHandler() {
+         const handler = this._handler;
+@@ -810,13 +902,18 @@
+             this._awaitQueue
+                 .push(async () => {
+                 await this._handler.stopSending(producer.localId);
++                this.assertOperationAdmission('handler-stopSending-completion');
+             }, 'producer @close event')
+-                .catch((error) => logger.warn('producer closure failed:%o', error));
++                .catch(error => {
++                    if (this.isOwnedOperationCancellation(error)) logger.debug('producer closure cancelled by owner retirement');
++                    else logger.warn('producer closure failed:%o', error);
++                });
+         });
+         producer.on('@pause', (callback, errback) => {
+             this._awaitQueue
+                 .push(async () => {
+                 await this._handler.pauseSending(producer.localId);
++                this.assertOperationAdmission('handler-pauseSending-completion');
+             }, 'producer @pause event')
+                 .then(callback)
+                 .catch(errback);
+@@ -825,6 +922,7 @@
+             this._awaitQueue
+                 .push(async () => {
+                 await this._handler.resumeSending(producer.localId);
++                this.assertOperationAdmission('handler-resumeSending-completion');
+             }, 'producer @resume event')
+                 .then(callback)
+                 .catch(errback);
+@@ -833,6 +931,7 @@
+             this._awaitQueue
+                 .push(async () => {
+                 await this._handler.replaceTrack(producer.localId, track);
++                this.assertOperationAdmission('handler-replaceTrack-completion');
+             }, 'producer @replacetrack event')
+                 .then(callback)
+                 .catch(errback);
+@@ -841,6 +940,7 @@
+             this._awaitQueue
+                 .push(async () => {
+                 await this._handler.setMaxSpatialLayer(producer.localId, spatialLayer);
++                this.assertOperationAdmission('handler-setMaxSpatialLayer-completion');
+             }, 'producer @setmaxspatiallayer event')
+                 .then(callback)
+                 .catch(errback);
+@@ -849,6 +949,7 @@
+             this._awaitQueue
+                 .push(async () => {
+                 await this._handler.setRtpEncodingParameters(producer.localId, params);
++                this.assertOperationAdmission('handler-setRtpEncodingParameters-completion');
+             }, 'producer @setrtpencodingparameters event')
+                 .then(callback)
+                 .catch(errback);
+@@ -859,7 +960,10 @@
+             }
+             this._handler
+                 .getSenderStats(producer.localId)
+-                .then(callback)
++                .then(stats => {
++                    this.assertOperationAdmission('producer-stats-publication');
++                    callback(stats);
++                })
+                 .catch(errback);
+         });
+     }
+@@ -918,7 +1022,10 @@
+             }
+             this._handler
+                 .getReceiverStats(consumer.localId)
+-                .then(callback)
++                .then(stats => {
++                    this.assertOperationAdmission('consumer-stats-publication');
++                    callback(stats);
++                })
+                 .catch(errback);
+         });
+     }
+--- a/mediasoup-client/lib/handlers/Chrome111.js
++++ b/mediasoup-client/lib/handlers/Chrome111.js
+@@ -130,9 +130,13 @@
+         }
+         return nativeRtpCapabilities;
+     }
+-    constructor({ direction, iceParameters, iceCandidates, dtlsParameters, sctpParameters, iceServers, iceTransportPolicy, additionalSettings, getSendExtendedRtpCapabilities, }) {
++    constructor({ direction, iceParameters, iceCandidates, dtlsParameters, sctpParameters, iceServers, iceTransportPolicy, additionalSettings, waitForOperation, assertOperationAdmission, getSendExtendedRtpCapabilities, }) {
+         super();
+         logger.debug('constructor()');
++        if (typeof waitForOperation !== 'function') throw new TypeError('Chrome111 requires waitForOperation');
++        this.waitForOperation = waitForOperation;
++        if (typeof assertOperationAdmission !== 'function') throw new TypeError('Chrome111 requires assertOperationAdmission');
++        this.assertOperationAdmission = assertOperationAdmission;
+         this._direction = direction;
+         // NOTE: Mirror it.
+         this._sctpMaxReceiveMessageSize = sctpParameters?.maxSendMessageSize;
+@@ -187,6 +191,7 @@
+         super.close();
+     }
+     async updateIceServers(iceServers) {
++        this.assertOperationAdmission('updateIceServers-start');
+         this.assertNotClosed();
+         logger.debug('updateIceServers()');
+         const configuration = this._pc.getConfiguration();
+@@ -194,6 +199,7 @@
+         this._pc.setConfiguration(configuration);
+     }
+     async restartIce(iceParameters) {
++        this.assertOperationAdmission('restartIce-start');
+         this.assertNotClosed();
+         logger.debug('restartIce()');
+         // Provide the remote SDP handler with new remote ICE parameters.
+@@ -202,15 +208,18 @@
+             return;
+         }
+         if (this._direction === 'send') {
+-            const offer = await this._pc.createOffer({ iceRestart: true });
++            const offer = await this.waitForOperation('restartIce-createOffer', () => this._pc.createOffer({ iceRestart: true }));
++            this.assertOperationAdmission('restartIce-createOffer');
+             logger.debug('restartIce() | calling pc.setLocalDescription() [offer:%o]', offer);
+-            await this._pc.setLocalDescription(offer);
++            await this.waitForOperation('restartIce-setLocalOffer', () => this._pc.setLocalDescription(offer));
++            this.assertOperationAdmission('restartIce-setLocalOffer');
+             const answer = {
+                 type: 'answer',
+                 sdp: this._remoteSdp.getSdp(),
+             };
+             logger.debug('restartIce() | calling pc.setRemoteDescription() [answer:%o]', answer);
+-            await this._pc.setRemoteDescription(answer);
++            await this.waitForOperation('restartIce-setRemoteAnswer', () => this._pc.setRemoteDescription(answer));
++            this.assertOperationAdmission('restartIce-setRemoteAnswer');
+         }
+         else {
+             const offer = {
+@@ -218,17 +227,24 @@
+                 sdp: this._remoteSdp.getSdp(),
+             };
+             logger.debug('restartIce() | calling pc.setRemoteDescription() [offer:%o]', offer);
+-            await this._pc.setRemoteDescription(offer);
+-            const answer = await this._pc.createAnswer();
++            await this.waitForOperation('restartIce-setRemoteOffer', () => this._pc.setRemoteDescription(offer));
++            this.assertOperationAdmission('restartIce-setRemoteOffer');
++            const answer = await this.waitForOperation('restartIce-createAnswer', () => this._pc.createAnswer());
++            this.assertOperationAdmission('restartIce-createAnswer');
+             logger.debug('restartIce() | calling pc.setLocalDescription() [answer:%o]', answer);
+-            await this._pc.setLocalDescription(answer);
++            await this.waitForOperation('restartIce-setLocalAnswer', () => this._pc.setLocalDescription(answer));
++            this.assertOperationAdmission('restartIce-setLocalAnswer');
+         }
+     }
+     async getTransportStats() {
+-        this.assertNotClosed();
+-        return this._pc.getStats();
++        this.assertOperationAdmission('getTransportStats-start');
++        this.assertNotClosed();
++        const stats = await this.waitForOperation('getTransportStats-native', () => this._pc.getStats());
++        this.assertOperationAdmission('getTransportStats-publication');
++        return stats;
+     }
+     async send({ track, streamId, encodings, codecOptions, headerExtensionOptions, codec, onRtpSender, }) {
++        this.assertOperationAdmission('send-start');
+         this.assertNotClosed();
+         this.assertSendDirection();
+         logger.debug('send() [kind:%s, track.id:%s, streamId:%s]', track.kind, track.id, streamId);
+@@ -261,7 +277,8 @@
+         if (onRtpSender) {
+             onRtpSender(transceiver.sender);
+         }
+-        let offer = await this._pc.createOffer();
++        let offer = await this.waitForOperation('send-createOffer', () => this._pc.createOffer());
++        this.assertOperationAdmission('send-createOffer');
+         let localSdpObject = sdpTransform.parse(offer.sdp);
+         if (localSdpObject.extmapAllowMixed) {
+             this._remoteSdp.setSessionExtmapAllowMixed();
+@@ -287,6 +304,7 @@
+                 localDtlsRole: this._forcedLocalDtlsRole ?? 'client',
+                 localSdpObject,
+             });
++            this.assertOperationAdmission('send-setupTransport');
+         }
+         // Optimize. Only generate a new offer if needed.
+         if (headerExtensionOptions?.absCaptureTime) {
+@@ -303,7 +321,8 @@
+             };
+         }
+         logger.debug('send() | calling pc.setLocalDescription() [offer:%o]', offer);
+-        await this._pc.setLocalDescription(offer);
++        await this.waitForOperation('send-setLocalOffer', () => this._pc.setLocalDescription(offer));
++        this.assertOperationAdmission('send-setLocalOffer');
+         // We can now get the transceiver.mid.
+         const localId = transceiver.mid;
+         // Set MID.
+@@ -349,7 +368,8 @@
+             sdp: this._remoteSdp.getSdp(),
+         };
+         logger.debug('send() | calling pc.setRemoteDescription() [answer:%o]', answer);
+-        await this._pc.setRemoteDescription(answer);
++        await this.waitForOperation('send-setRemoteAnswer', () => this._pc.setRemoteDescription(answer));
++        this.assertOperationAdmission('send-setRemoteAnswer');
+         // Store in the map.
+         this._mapMidTransceiver.set(localId, transceiver);
+         return {
+@@ -359,6 +379,7 @@
+         };
+     }
+     async stopSending(localId) {
++        this.assertOperationAdmission('stopSending-start');
+         this.assertSendDirection();
+         logger.debug('stopSending() [localId:%s]', localId);
+         if (this._closed) {
+@@ -368,7 +389,8 @@
+         if (!transceiver) {
+             throw new Error('associated RTCRtpTransceiver not found');
+         }
+-        void transceiver.sender.replaceTrack(null);
++        await this.waitForOperation('stopSending-track-detached', () => transceiver.sender.replaceTrack(null));
++        this.assertOperationAdmission('stopSending-track-detached');
+         this._pc.removeTrack(transceiver.sender);
+         const mediaSectionClosed = this._remoteSdp.closeMediaSection(transceiver.mid);
+         if (mediaSectionClosed) {
+@@ -377,18 +399,22 @@
+             }
+             catch (error) { }
+         }
+-        const offer = await this._pc.createOffer();
++        const offer = await this.waitForOperation('stopSending-createOffer', () => this._pc.createOffer());
++        this.assertOperationAdmission('stopSending-createOffer');
+         logger.debug('stopSending() | calling pc.setLocalDescription() [offer:%o]', offer);
+-        await this._pc.setLocalDescription(offer);
++        await this.waitForOperation('stopSending-setLocalOffer', () => this._pc.setLocalDescription(offer));
++        this.assertOperationAdmission('stopSending-setLocalOffer');
+         const answer = {
+             type: 'answer',
+             sdp: this._remoteSdp.getSdp(),
+         };
+         logger.debug('stopSending() | calling pc.setRemoteDescription() [answer:%o]', answer);
+-        await this._pc.setRemoteDescription(answer);
++        await this.waitForOperation('stopSending-setRemoteAnswer', () => this._pc.setRemoteDescription(answer));
++        this.assertOperationAdmission('stopSending-setRemoteAnswer');
+         this._mapMidTransceiver.delete(localId);
+     }
+     async pauseSending(localId) {
++        this.assertOperationAdmission('pauseSending-start');
+         this.assertNotClosed();
+         this.assertSendDirection();
+         logger.debug('pauseSending() [localId:%s]', localId);
+@@ -398,17 +424,21 @@
+         }
+         transceiver.direction = 'inactive';
+         this._remoteSdp.pauseMediaSection(localId);
+-        const offer = await this._pc.createOffer();
++        const offer = await this.waitForOperation('pauseSending-createOffer', () => this._pc.createOffer());
++        this.assertOperationAdmission('pauseSending-createOffer');
+         logger.debug('pauseSending() | calling pc.setLocalDescription() [offer:%o]', offer);
+-        await this._pc.setLocalDescription(offer);
++        await this.waitForOperation('pauseSending-setLocalOffer', () => this._pc.setLocalDescription(offer));
++        this.assertOperationAdmission('pauseSending-setLocalOffer');
+         const answer = {
+             type: 'answer',
+             sdp: this._remoteSdp.getSdp(),
+         };
+         logger.debug('pauseSending() | calling pc.setRemoteDescription() [answer:%o]', answer);
+-        await this._pc.setRemoteDescription(answer);
++        await this.waitForOperation('pauseSending-setRemoteAnswer', () => this._pc.setRemoteDescription(answer));
++        this.assertOperationAdmission('pauseSending-setRemoteAnswer');
+     }
+     async resumeSending(localId) {
++        this.assertOperationAdmission('resumeSending-start');
+         this.assertNotClosed();
+         this.assertSendDirection();
+         logger.debug('resumeSending() [localId:%s]', localId);
+@@ -418,17 +448,21 @@
+             throw new Error('associated RTCRtpTransceiver not found');
+         }
+         transceiver.direction = 'sendonly';
+-        const offer = await this._pc.createOffer();
++        const offer = await this.waitForOperation('resumeSending-createOffer', () => this._pc.createOffer());
++        this.assertOperationAdmission('resumeSending-createOffer');
+         logger.debug('resumeSending() | calling pc.setLocalDescription() [offer:%o]', offer);
+-        await this._pc.setLocalDescription(offer);
++        await this.waitForOperation('resumeSending-setLocalOffer', () => this._pc.setLocalDescription(offer));
++        this.assertOperationAdmission('resumeSending-setLocalOffer');
+         const answer = {
+             type: 'answer',
+             sdp: this._remoteSdp.getSdp(),
+         };
+         logger.debug('resumeSending() | calling pc.setRemoteDescription() [answer:%o]', answer);
+-        await this._pc.setRemoteDescription(answer);
++        await this.waitForOperation('resumeSending-setRemoteAnswer', () => this._pc.setRemoteDescription(answer));
++        this.assertOperationAdmission('resumeSending-setRemoteAnswer');
+     }
+     async replaceTrack(localId, track) {
++        this.assertOperationAdmission('replaceTrack-start');
+         this.assertNotClosed();
+         this.assertSendDirection();
+         if (track) {
+@@ -441,9 +475,11 @@
+         if (!transceiver) {
+             throw new Error('associated RTCRtpTransceiver not found');
+         }
+-        await transceiver.sender.replaceTrack(track);
++        await this.waitForOperation('replaceTrack-replaceTrack', () => transceiver.sender.replaceTrack(track));
++        this.assertOperationAdmission('replaceTrack-replaceTrack');
+     }
+     async setMaxSpatialLayer(localId, spatialLayer) {
++        this.assertOperationAdmission('setMaxSpatialLayer-start');
+         this.assertNotClosed();
+         this.assertSendDirection();
+         logger.debug('setMaxSpatialLayer() [localId:%s, spatialLayer:%s]', localId, spatialLayer);
+@@ -460,19 +496,24 @@
+                 encoding.active = false;
+             }
+         });
+-        await transceiver.sender.setParameters(parameters);
++        await this.waitForOperation('setMaxSpatialLayer-setParameters', () => transceiver.sender.setParameters(parameters));
++        this.assertOperationAdmission('setMaxSpatialLayer-setParameters');
+         this._remoteSdp.muxMediaSectionSimulcast(localId, parameters.encodings);
+-        const offer = await this._pc.createOffer();
++        const offer = await this.waitForOperation('setMaxSpatialLayer-createOffer', () => this._pc.createOffer());
++        this.assertOperationAdmission('setMaxSpatialLayer-createOffer');
+         logger.debug('setMaxSpatialLayer() | calling pc.setLocalDescription() [offer:%o]', offer);
+-        await this._pc.setLocalDescription(offer);
++        await this.waitForOperation('setMaxSpatialLayer-setLocalOffer', () => this._pc.setLocalDescription(offer));
++        this.assertOperationAdmission('setMaxSpatialLayer-setLocalOffer');
+         const answer = {
+             type: 'answer',
+             sdp: this._remoteSdp.getSdp(),
+         };
+         logger.debug('setMaxSpatialLayer() | calling pc.setRemoteDescription() [answer:%o]', answer);
+-        await this._pc.setRemoteDescription(answer);
++        await this.waitForOperation('setMaxSpatialLayer-setRemoteAnswer', () => this._pc.setRemoteDescription(answer));
++        this.assertOperationAdmission('setMaxSpatialLayer-setRemoteAnswer');
+     }
+     async setRtpEncodingParameters(localId, params) {
++        this.assertOperationAdmission('setRtpEncodingParameters-start');
+         this.assertNotClosed();
+         this.assertSendDirection();
+         logger.debug('setRtpEncodingParameters() [localId:%s, params:%o]', localId, params);
+@@ -484,28 +525,36 @@
+         parameters.encodings.forEach((encoding, idx) => {
+             parameters.encodings[idx] = { ...encoding, ...params };
+         });
+-        await transceiver.sender.setParameters(parameters);
++        await this.waitForOperation('setRtpEncodingParameters-setParameters', () => transceiver.sender.setParameters(parameters));
++        this.assertOperationAdmission('setRtpEncodingParameters-setParameters');
+         this._remoteSdp.muxMediaSectionSimulcast(localId, parameters.encodings);
+-        const offer = await this._pc.createOffer();
++        const offer = await this.waitForOperation('setRtpEncodingParameters-createOffer', () => this._pc.createOffer());
++        this.assertOperationAdmission('setRtpEncodingParameters-createOffer');
+         logger.debug('setRtpEncodingParameters() | calling pc.setLocalDescription() [offer:%o]', offer);
+-        await this._pc.setLocalDescription(offer);
++        await this.waitForOperation('setRtpEncodingParameters-setLocalOffer', () => this._pc.setLocalDescription(offer));
++        this.assertOperationAdmission('setRtpEncodingParameters-setLocalOffer');
+         const answer = {
+             type: 'answer',
+             sdp: this._remoteSdp.getSdp(),
+         };
+         logger.debug('setRtpEncodingParameters() | calling pc.setRemoteDescription() [answer:%o]', answer);
+-        await this._pc.setRemoteDescription(answer);
++        await this.waitForOperation('setRtpEncodingParameters-setRemoteAnswer', () => this._pc.setRemoteDescription(answer));
++        this.assertOperationAdmission('setRtpEncodingParameters-setRemoteAnswer');
+     }
+     async getSenderStats(localId) {
++        this.assertOperationAdmission('getSenderStats-start');
+         this.assertNotClosed();
+         this.assertSendDirection();
+         const transceiver = this._mapMidTransceiver.get(localId);
+         if (!transceiver) {
+             throw new Error('associated RTCRtpTransceiver not found');
+         }
+-        return transceiver.sender.getStats();
++        const stats = await this.waitForOperation('getSenderStats-native', () => transceiver.sender.getStats());
++        this.assertOperationAdmission('getSenderStats-publication');
++        return stats;
+     }
+     async sendDataChannel({ sctpStreamParameters, }) {
++        this.assertOperationAdmission('sendDataChannel-start');
+         this.assertNotClosed();
+         this.assertSendDirection();
+         const options = {
+@@ -524,7 +573,8 @@
+         // If this is the first DataChannel we need to create the SDP answer with
+         // m=application section.
+         if (!this._hasDataChannelMediaSection) {
+-            const offer = await this._pc.createOffer();
++            const offer = await this.waitForOperation('sendDataChannel-createOffer', () => this._pc.createOffer());
++            this.assertOperationAdmission('sendDataChannel-createOffer');
+             const localSdpObject = sdpTransform.parse(offer.sdp);
+             const offerMediaObject = localSdpObject.media.find(m => m.type === 'application');
+             if (!this._transportReady) {
+@@ -532,16 +582,19 @@
+                     localDtlsRole: this._forcedLocalDtlsRole ?? 'client',
+                     localSdpObject,
+                 });
++                this.assertOperationAdmission('sendDataChannel-setupTransport');
+             }
+             logger.debug('sendDataChannel() | calling pc.setLocalDescription() [offer:%o]', offer);
+-            await this._pc.setLocalDescription(offer);
++            await this.waitForOperation('sendDataChannel-setLocalOffer', () => this._pc.setLocalDescription(offer));
++            this.assertOperationAdmission('sendDataChannel-setLocalOffer');
+             this._remoteSdp.sendSctpAssociation({ offerMediaObject });
+             const answer = {
+                 type: 'answer',
+                 sdp: this._remoteSdp.getSdp(),
+             };
+             logger.debug('sendDataChannel() | calling pc.setRemoteDescription() [answer:%o]', answer);
+-            await this._pc.setRemoteDescription(answer);
++            await this.waitForOperation('sendDataChannel-setRemoteAnswer', () => this._pc.setRemoteDescription(answer));
++            this.assertOperationAdmission('sendDataChannel-setRemoteAnswer');
+             this._hasDataChannelMediaSection = true;
+         }
+         const newSctpStreamParameters = {
+@@ -553,6 +606,7 @@
+         return { dataChannel, sctpStreamParameters: newSctpStreamParameters };
+     }
+     async receive(optionsList) {
++        this.assertOperationAdmission('receive-start');
+         this.assertNotClosed();
+         this.assertRecvDirection();
+         const results = [];
+@@ -578,7 +632,8 @@
+             sdp: this._remoteSdp.getSdp(),
+         };
+         logger.debug('receive() | calling pc.setRemoteDescription() [offer:%o]', offer);
+-        await this._pc.setRemoteDescription(offer);
++        await this.waitForOperation('receive-remote-description', () => this._pc.setRemoteDescription(offer));
++        this.assertOperationAdmission('receive-track-attach');
+         for (const options of optionsList) {
+             const { trackId, onRtpReceiver } = options;
+             if (onRtpReceiver) {
+@@ -592,7 +647,8 @@
+                 onRtpReceiver(transceiver.receiver);
+             }
+         }
+-        let answer = await this._pc.createAnswer();
++        let answer = await this.waitForOperation('receive-answer', () => this._pc.createAnswer());
++        this.assertOperationAdmission('receive-answer-application');
+         const localSdpObject = sdpTransform.parse(answer.sdp);
+         for (const options of optionsList) {
+             const { trackId, rtpParameters } = options;
+@@ -614,9 +670,9 @@
+                 localDtlsRole: this._forcedLocalDtlsRole ?? 'client',
+                 localSdpObject,
+             });
+-        }
+-        logger.debug('receive() | calling pc.setLocalDescription() [answer:%o]', answer);
+-        await this._pc.setLocalDescription(answer);
++            this.assertOperationAdmission('receive-setupTransport');
++        }
++        this.assertOperationAdmission('receive-results');
+         for (const options of optionsList) {
+             const { trackId } = options;
+             const localId = mapLocalId.get(trackId);
+@@ -636,9 +692,12 @@
+                 });
+             }
+         }
++        logger.debug('receive() | calling pc.setLocalDescription() [answer:%o]', answer);
++        await this.waitForOperation('receive-local-description', () => this._pc.setLocalDescription(answer));
+         return results;
+     }
+     async stopReceiving(localIds) {
++        this.assertOperationAdmission('stopReceiving-start');
+         this.assertRecvDirection();
+         if (this._closed) {
+             return;
+@@ -656,15 +715,19 @@
+             sdp: this._remoteSdp.getSdp(),
+         };
+         logger.debug('stopReceiving() | calling pc.setRemoteDescription() [offer:%o]', offer);
+-        await this._pc.setRemoteDescription(offer);
+-        const answer = await this._pc.createAnswer();
++        await this.waitForOperation('stopReceiving-setRemoteOffer', () => this._pc.setRemoteDescription(offer));
++        this.assertOperationAdmission('stopReceiving-setRemoteOffer');
++        const answer = await this.waitForOperation('stopReceiving-createAnswer', () => this._pc.createAnswer());
++        this.assertOperationAdmission('stopReceiving-createAnswer');
+         logger.debug('stopReceiving() | calling pc.setLocalDescription() [answer:%o]', answer);
+-        await this._pc.setLocalDescription(answer);
++        await this.waitForOperation('stopReceiving-setLocalAnswer', () => this._pc.setLocalDescription(answer));
++        this.assertOperationAdmission('stopReceiving-setLocalAnswer');
+         for (const localId of localIds) {
+             this._mapMidTransceiver.delete(localId);
+         }
+     }
+     async pauseReceiving(localIds) {
++        this.assertOperationAdmission('pauseReceiving-start');
+         this.assertNotClosed();
+         this.assertRecvDirection();
+         for (const localId of localIds) {
+@@ -681,12 +744,16 @@
+             sdp: this._remoteSdp.getSdp(),
+         };
+         logger.debug('pauseReceiving() | calling pc.setRemoteDescription() [offer:%o]', offer);
+-        await this._pc.setRemoteDescription(offer);
+-        const answer = await this._pc.createAnswer();
++        await this.waitForOperation('pauseReceiving-setRemoteOffer', () => this._pc.setRemoteDescription(offer));
++        this.assertOperationAdmission('pauseReceiving-setRemoteOffer');
++        const answer = await this.waitForOperation('pauseReceiving-createAnswer', () => this._pc.createAnswer());
++        this.assertOperationAdmission('pauseReceiving-createAnswer');
+         logger.debug('pauseReceiving() | calling pc.setLocalDescription() [answer:%o]', answer);
+-        await this._pc.setLocalDescription(answer);
++        await this.waitForOperation('pauseReceiving-setLocalAnswer', () => this._pc.setLocalDescription(answer));
++        this.assertOperationAdmission('pauseReceiving-setLocalAnswer');
+     }
+     async resumeReceiving(localIds) {
++        this.assertOperationAdmission('resumeReceiving-start');
+         this.assertNotClosed();
+         this.assertRecvDirection();
+         for (const localId of localIds) {
+@@ -703,21 +770,28 @@
+             sdp: this._remoteSdp.getSdp(),
+         };
+         logger.debug('resumeReceiving() | calling pc.setRemoteDescription() [offer:%o]', offer);
+-        await this._pc.setRemoteDescription(offer);
+-        const answer = await this._pc.createAnswer();
++        await this.waitForOperation('resumeReceiving-setRemoteOffer', () => this._pc.setRemoteDescription(offer));
++        this.assertOperationAdmission('resumeReceiving-setRemoteOffer');
++        const answer = await this.waitForOperation('resumeReceiving-createAnswer', () => this._pc.createAnswer());
++        this.assertOperationAdmission('resumeReceiving-createAnswer');
+         logger.debug('resumeReceiving() | calling pc.setLocalDescription() [answer:%o]', answer);
+-        await this._pc.setLocalDescription(answer);
++        await this.waitForOperation('resumeReceiving-setLocalAnswer', () => this._pc.setLocalDescription(answer));
++        this.assertOperationAdmission('resumeReceiving-setLocalAnswer');
+     }
+     async getReceiverStats(localId) {
++        this.assertOperationAdmission('getReceiverStats-start');
+         this.assertNotClosed();
+         this.assertRecvDirection();
+         const transceiver = this._mapMidTransceiver.get(localId);
+         if (!transceiver) {
+             throw new Error('associated RTCRtpTransceiver not found');
+         }
+-        return transceiver.receiver.getStats();
++        const stats = await this.waitForOperation('getReceiverStats-native', () => transceiver.receiver.getStats());
++        this.assertOperationAdmission('getReceiverStats-publication');
++        return stats;
+     }
+     async receiveDataChannel({ maxMessageSize, sctpStreamParameters, label, protocol, }) {
++        this.assertOperationAdmission('receiveDataChannel-start');
+         this.assertNotClosed();
+         this.assertRecvDirection();
+         const { streamId, ordered, maxPacketLifeTime, maxRetransmits, } = sctpStreamParameters;
+@@ -740,8 +814,10 @@
+                 sdp: this._remoteSdp.getSdp(),
+             };
+             logger.debug('receiveDataChannel() | calling pc.setRemoteDescription() [offer:%o]', offer);
+-            await this._pc.setRemoteDescription(offer);
+-            let answer = await this._pc.createAnswer();
++            await this.waitForOperation('receiveDataChannel-setRemoteOffer', () => this._pc.setRemoteDescription(offer));
++            this.assertOperationAdmission('receiveDataChannel-setRemoteOffer');
++            let answer = await this.waitForOperation('receiveDataChannel-createAnswer', () => this._pc.createAnswer());
++            this.assertOperationAdmission('receiveDataChannel-createAnswer');
+             const localSdpObject = sdpTransform.parse(answer.sdp);
+             const answerMediaObject = localSdpObject.media.find(m => m.type === 'application');
+             if (typeof maxMessageSize === 'number') {
+@@ -752,13 +828,15 @@
+                     localDtlsRole: this._forcedLocalDtlsRole ?? 'client',
+                     localSdpObject,
+                 });
++                this.assertOperationAdmission('receiveDataChannel-setupTransport');
+             }
+             answer = {
+                 type: 'answer',
+                 sdp: sdpTransform.write(localSdpObject),
+             };
+             logger.debug('receiveDataChannel() | calling pc.setLocalDescription() [answer:%o]', answer);
+-            await this._pc.setLocalDescription(answer);
++            await this.waitForOperation('receiveDataChannel-setLocalAnswer', () => this._pc.setLocalDescription(answer));
++            this.assertOperationAdmission('receiveDataChannel-setLocalAnswer');
+             this._hasDataChannelMediaSection = true;
+         }
+         return { dataChannel };
+@@ -769,6 +847,7 @@
+             : this._sctpMaxReceiveMessageSize;
+     }
+     async setupTransport({ localDtlsRole, localSdpObject, }) {
++        this.assertOperationAdmission('setupTransport-start');
+         if (!localSdpObject) {
+             localSdpObject = sdpTransform.parse(this._pc.localDescription.sdp);
+         }
+@@ -781,9 +860,10 @@
+         // Update the remote DTLS role in the SDP.
+         this._remoteSdp.updateDtlsRole(localDtlsRole === 'client' ? 'server' : 'client');
+         // Need to tell the remote transport about our parameters.
+-        await new Promise((resolve, reject) => {
++        await this.waitForOperation('setupTransport-connect', () => new Promise((resolve, reject) => {
+             this.safeEmit('@connect', { dtlsParameters }, resolve, reject);
+-        });
++        }));
++        this.assertOperationAdmission('setupTransport-connect');
+         this._transportReady = true;
+     }
+     onIceGatheringStateChange = () => {
+--- a/mediasoup-client/lib/handlers/Firefox120.js
++++ b/mediasoup-client/lib/handlers/Firefox120.js
+@@ -101,6 +101,8 @@
+                         ],
+                     });
+                     const offer = await pc.createOffer();
++                    const sdpObject = sdpTransform.parse(offer.sdp);
++                    const nativeRtpCapabilities = Firefox120.getLocalRtpCapabilities(sdpObject);
+                     try {
+                         canvas.remove();
+                     }
+@@ -114,8 +116,6 @@
+                     }
+                     catch (error) { }
+                     pc = undefined;
+-                    const sdpObject = sdpTransform.parse(offer.sdp);
+-                    const nativeRtpCapabilities = Firefox120.getLocalRtpCapabilities(sdpObject);
+                     return nativeRtpCapabilities;
+                 }
+                 catch (error) {
+--- a/mediasoup-client/lib/handlers/ortc/utils.js
++++ b/mediasoup-client/lib/handlers/ortc/utils.js
+@@ -64,7 +64,7 @@
+      * `msidStreamId` must be an id or '-' (no stream).
+      * `msidTrackId` is an optional id.
+      */
+-    const [msidStreamId, msidTrackId] = msid.trim().split(/\s+/);
++    const [msidStreamId, msidTrackId] = msid.split(/\s+/);
+     if (!msidStreamId) {
+         return { msidStreamId: undefined, msidTrackId: undefined };
+     }

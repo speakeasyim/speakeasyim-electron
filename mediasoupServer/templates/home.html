@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Speakeasy.im</title>
+    <link rel="stylesheet" href="/css/auth.css">
+    <script src="/js/theme-boot.js"></script>
+</head>
+<body class="home-page">
+    <div class="container">
+        <h1>Speakeasy.im</h1>
+        <p>Secure WebRTC voice communication</p>
+        
+        <div class="loading" id="loading"></div>
+        
+        <div class="auth-links" id="authLinks">
+            <a href="/auth/login">Login</a>
+            <a href="/auth/register">Register</a>
+        </div>
+        
+        <div class="user-info" id="userInfo">
+            <h2>Welcome back!</h2>
+            <p id="userName"></p>
+            <p id="userEmail"></p>
+            <div style="margin-top: 1rem;">
+                <a href="/admin" class="auth-links" style="display: inline-block; margin-right: 1rem;">Admin Panel</a>
+                <button class="logout-btn" id="homeLogoutButton" type="button">Logout</button>
+            </div>
+        </div>
+    </div>
+    
+    <script src="/js/home.js"></script>
+</body>
+</html>

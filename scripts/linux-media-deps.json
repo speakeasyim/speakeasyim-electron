@@ -1,0 +1,106 @@
+{
+  "runtimeRequired": {
+    "gstreamerElements": [
+      "pipewiresrc",
+      "ximagesrc",
+      "queue",
+      "tee",
+      "videoconvert",
+      "videoscale",
+      "videorate",
+      "glupload",
+      "glcolorconvert",
+      "glcolorscale",
+      "appsink",
+      "audiomixer",
+      "audioconvert",
+      "audioresample"
+    ],
+    "apt": [
+      "gstreamer1.0-tools",
+      "gstreamer1.0-plugins-base",
+      "gstreamer1.0-plugins-good",
+      "gstreamer1.0-gl",
+      "gstreamer1.0-pipewire",
+      "pipewire",
+      "xdg-desktop-portal",
+      "xdg-desktop-portal-gtk",
+      "libx11-6",
+      "libxrandr2",
+      "libopenh264-7",
+      "libudev1",
+      "libglib2.0-0"
+    ],
+    "rpm": [
+      "gstreamer1-tools",
+      "gstreamer1-plugins-base",
+      "gstreamer1-plugins-good",
+      "gstreamer1-plugins-good-gtk",
+      "pipewire",
+      "pipewire-gstreamer",
+      "xdg-desktop-portal",
+      "xdg-desktop-portal-gtk",
+      "libX11",
+      "libXrandr",
+      "openh264",
+      "systemd-libs",
+      "glib2"
+    ]
+  },
+  "runtimeOptionalHardware": {
+    "apt": [
+      "gstreamer1.0-vaapi",
+      "gstreamer1.0-nvenc"
+    ],
+    "rpm": [
+      "gstreamer1-vaapi",
+      "gstreamer1-plugin-nvcodec"
+    ]
+  },
+  "buildRequired": {
+    "apt": [
+      "build-essential",
+      "clang",
+      "lld",
+      "pkg-config",
+      "libgstreamer1.0-dev",
+      "libgstreamer-plugins-base1.0-dev",
+      "libglib2.0-dev",
+      "libpipewire-0.3-dev",
+      "libx11-dev",
+      "libxrandr-dev",
+      "libopenh264-dev",
+      "libudev-dev"
+    ],
+    "rpm": [
+      "gcc-c++",
+      "clang",
+      "lld",
+      "pkgconf-pkg-config",
+      "gstreamer1-devel",
+      "gstreamer1-plugins-base-devel",
+      "glib2-devel",
+      "pipewire-devel",
+      "libX11-devel",
+      "libXrandr-devel",
+      "openh264-devel",
+      "systemd-devel"
+    ]
+  },
+  "excludedByPolicy": {
+    "apt": [
+      "gstreamer1.0-plugins-ugly",
+      "gstreamer1.0-libav"
+    ],
+    "rpm": [
+      "gstreamer1-plugins-ugly",
+      "gstreamer1-libav"
+    ],
+    "patterns": [
+      "gst-plugins-ugly",
+      "gst-libav",
+      "libav",
+      "ffmpeg"
+    ]
+  }
+}

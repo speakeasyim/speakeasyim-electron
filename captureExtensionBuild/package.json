@@ -1,0 +1,26 @@
+{
+  "name": "speakeasy-capture-extension-build",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Windows native capture and push-to-talk addon build workspace",
+  "license": "SEE LICENSE IN LICENSE",
+  "scripts": {
+    "install": "echo Skipping auto-compile - run npm run build manually",
+    "build": "node build-addon.js"
+  },
+  "dependencies": {
+    "node-addon-api": "^8.5.0"
+  },
+  "devDependencies": {
+    "node-gyp": "^13.0.0"
+  },
+  "engines": {
+    "node": "24.22.3"
+  },
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ]
+}

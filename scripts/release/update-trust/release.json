@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 2,
+  "recoveryKey": {
+    "keyId": "speakeasy-recovery",
+    "publicKeySpkiBase64": "MCowBQYDK2VwAyEA/hnKjxmvv4nJaLa2NtqEm5Kt+bGTUKk5xFACJO/pPDU="
+  },
+  "genesisKey": {
+    "keyId": "speakeasy-update",
+    "publicKeySpkiBase64": "MCowBQYDK2VwAyEAnJnq5+nPcZlaQYrGnCUsyjP6OEeIxWHDfed0ToxU144="
+  },
+  "links": [],
+  "feedHosts": {
+    "sequence": 0,
+    "origins": [
+      "https://speakeasy.im"
+    ]
+  }
+}

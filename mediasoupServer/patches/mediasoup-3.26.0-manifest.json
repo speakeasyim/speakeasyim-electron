@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "patchId": "speakeasy-mediasoup-3.26.0",
+  "mediasoupVersion": "3.26.0",
+  "patchFile": "mediasoup-3.26.0-speakeasy.patch",
+  "patchSha256": "850f7ba72c317598efd87967b746f46ff2e2fce7c4f624e02daeea64173dda2b",
+  "regressionTag": "[probation-generator],[temporal-promotion],[capture-mapping],[simulcast],[rtp-ingress-hardening]",
+  "testFixtures": [
+    {
+      "path": "worker/test/data/packet1.raw",
+      "sha256": "d0346c9a31a4836ad3e1ff9cc5bddef0c2a4c4ce735b937eb9e6ffc3e50001a1",
+      "size": 54,
+      "base64": "kG9cQWL1R9qfcQjivt4AARD/AAC64hqdonh2CY244nfQQdnA8eeKaZrw7o+YfNUXwiuS3Jsj"
+    },
+    {
+      "path": "worker/test/data/packet2.raw",
+      "sha256": "63d03dc40d580a84a76a7c1991e7bf2fb6769fdd7994c5e2541af2eefaac43ee",
+      "size": 240,
+      "base64": "oGRvPgpFZYjFq99auOzkuspPLKkvIruZuFnovXzhIuT6i8uXknCk4RTaJAKs+uGyE81PbI1rw+W1fjPTJQq5f4FpkCauuvrcvbXnPswdPTK6DhMcDRzlSNmmTWAmNrQcKosEyT2yMTxQvKaz0N+j6o/qV4d+G+s2S9ApQ0uJJhyp5De3YiIkuZi8CYAFCNlA/TAx9Mu0kPbSvExZMNDJHgca6ifbGVVAEcEQ5S2XG9sbnSqLygSFo9djNXpJgDHUd4QxTJRMcvfqwwIQeBkX+goyy1J95iZxyTLjlLl4xDf9DnfO7An1dkv8EZnmTJXx"
+    },
+    {
+      "path": "worker/test/data/packet3.raw",
+      "sha256": "ed4047b54c65df2a7d6ae8f3cea0e4de768b5f140cc7d0cf3397066e25a15aeb",
+      "size": 102,
+      "base64": "kG9LmjN3cj0ODfrSvt4AAjJlNB4Q0AAACU9DgyE3IKFqAvXHDurjccKFVkRtW1z7tE6DJUwa424RL/gY045o6RHpYT2Wji9L7iZ0+8HrIwFlxKHqN9cKHupu5ThK886iKrTGIQIR"
+    }
+  ],
+  "sources": [
+    {
+      "path": "worker/include/RTC/RTP/ProbationGenerator.hpp",
+      "pristineSha256": "643b8440739c0af3a4172169f5f3e186aff5eb28140591ddb38090ef374127e8",
+      "patchedSha256": "954fabe9718107e5d9f2498d4047ec8b9855c08ec9f1e18768ce2163fcee8109"
+    },
+    {
+      "path": "worker/src/RTC/RTP/ProbationGenerator.cpp",
+      "pristineSha256": "3321e4da5ffeb97fed045e2f4b1281ff8b59c3b473bbd56229be86ca0eed1c47",
+      "patchedSha256": "ef7e9e87b8a00bf2af329d3974e0f4ea18a04744d785d76b58a71fc32fb0a61e"
+    },
+    {
+      "path": "worker/test/src/RTC/RTP/TestProbationGenerator.cpp",
+      "pristineSha256": "b4b8c0c631a5e4735f9a915c0e778f6d4d1dd2e757255358e27a3f60df6488b0",
+      "patchedSha256": "649ebab1a1cd8d6abe158b53a4dedde001c53d77456c6d0215aed85a5f3a22c8"
+    },
+    {
+      "path": "worker/include/RTC/Producer.hpp",
+      "pristineSha256": "e764af3825b3956e842481628da38c49697de70a7224466a9326d4e6543848d9",
+      "patchedSha256": "c88e9c38f7420283070ec3d334e1afdb803941c61626d6ba00cc46558b4e632e"
+    },
+    {
+      "path": "worker/src/RTC/Producer.cpp",
+      "pristineSha256": "e6d1a38f9d6445dca3e08a00200f13665b4a45bf2441c1a7458ddc45f620889b",
+      "patchedSha256": "8dcff4385726a90e9ae20dbf9f3a6fa5da5f806870c294f273abf681432c76dd"
+    },
+    {
+      "path": "worker/include/RTC/RTP/RtpStreamRecv.hpp",
+      "pristineSha256": "1ab3dada8d57d2e14c77c7ef4679e1de9f609ba88f937d169a22f06b7a9ac410",
+      "patchedSha256": "52063b417a4f0ce06cecb2b42dcfe5f605819e31361ed8a30e2627169686bce7"
+    },
+    {
+      "path": "worker/src/RTC/RTP/RtpStreamRecv.cpp",
+      "pristineSha256": "c3021bfa9dc2e6c8ae3b40f94428e9b21cd52cf27c9f5209fdfc07a1b7c39f22",
+      "patchedSha256": "131407b97278d489743cf103da53555282b71dd2022e172f041d915c704fd709"
+    },
+    {
+      "path": "worker/src/RTC/TransportCongestionControlClient.cpp",
+      "pristineSha256": "d5af1550ef374bd4133b4aa1df083d6d280702da0cabeea65773110f9fa5bf11",
+      "patchedSha256": "bc6aa20e31149eece50fce1a42a92d22da19d85ad9226bf3ed02066e0cfe7455"
+    },
+    {
+      "path": "worker/deps/libwebrtc/libwebrtc/modules/congestion_controller/goog_cc/probe_controller.cc",
+      "pristineSha256": "0bf61c7522137e1dc0c2ff952cc533e6a7e56181e633bc6a72ba95371d3e7129",
+      "patchedSha256": "ad59f2785237344090324d813241fba87140cf18872ab48cce25b3576e5fe364"
+    },
+    {
+      "path": "worker/src/RTC/WebRtcServer.cpp",
+      "pristineSha256": "8f8cff6e867d5ada7b62bfb4a2783d877fb917a2a9f05c136455298509ea4348",
+      "patchedSha256": "21f739331ef9233e42558fda230718ae67d2e5bd65c616d3c05bc72afb275bbe"
+    },
+    {
+      "path": "worker/src/RTC/DtlsTransport.cpp",
+      "pristineSha256": "d5cb544f850aa9423f880d7aca55ba6e565d6c6e11bb049547f89a3891b2071b",
+      "patchedSha256": "cbb68bce301b85e9326f15e9f2b5a15775dade478f7fe42db6881f4b6b8dd814"
+    },
+    {
+      "path": "worker/src/RTC/WebRtcTransport.cpp",
+      "pristineSha256": "81a7c358521b1e961b791be5a85e1f52162a8cd1f6e16edb1528821cbd7614c9",
+      "patchedSha256": "a3802ea5041028fe1a56b2d21fb62cf46a7c3e9ccdfd2c95ea6d9b8ee0d79e16"
+    },
+    {
+      "path": "worker/test/src/Utils/TestCrypto.cpp",
+      "pristineSha256": "1a06bb3465bd2244aa55ae668d61489028126f06dcb023938fb6a2e3e094743b",
+      "patchedSha256": "2a5b2858a068d7a5db1b7ae2c509c9c0bf2d492d0fa9a625640f77f8170c5dc9"
+    },
+    {
+      "path": "worker/test/src/RTC/TestSimulcastProducerStreamManager.cpp",
+      "pristineSha256": "10cca79c513a0fdee125c5fca2576472629cfab7f14f79d6a14c5770e6f56258",
+      "patchedSha256": "4565a5be8e094d01ddb8ce43b75da6b36942e86735ad9691f2664695949b098d"
+    },
+    {
+      "path": "worker/meson.build",
+      "pristineSha256": "3b3550eb51bc5e2ab9fd74731ab6f8f84df34d19f4c19409861306b86d95c229",
+      "patchedSha256": "561e56520ca4ec3c0ae3ed63cd424e5c8f592ae87c3e1dcfc93c6c2c172578d2"
+    },
+    {
+      "path": "worker/src/RTC/RTP/RtpStreamSend.cpp",
+      "pristineSha256": "6fe4725127c5e06a0322431a428dbf6925e2cb54207415eb739d75d58bcdee7d",
+      "patchedSha256": "83c39adae52855c0669fd87cc61f1aab1a3c9171403a0a995b1c6c6df513b0d5"
+    },
+    {
+      "path": "worker/src/RTC/SimulcastProducerStreamManager.cpp",
+      "pristineSha256": "a95deacf71c366ccb31ba5ce8ebfb8e534bb5ad18eed0949169507220c27abd5",
+      "patchedSha256": "ed89fe1c614a30371d1efc29680b3f1ba1acd916b552d37d8c5bcc3439f30a1c"
+    },
+    {
+      "path": "worker/include/RTC/SimulcastProducerStreamManager.hpp",
+      "pristineSha256": "968c187d0c2f8bae1cd7d10d2101dae286e9c5498c2f996fe1f5c4b4dc549f92",
+      "patchedSha256": "7a2ae4b5714a2e6df31c237731e1ddf48a3983aabfcd3ed9c7144a09474ce367"
+    },
+    {
+      "path": "worker/include/RTC/Consts.hpp",
+      "pristineSha256": "8011752579580904b827bcf243dc5bf34938aa546f859bd0597b47ea3e7a784b",
+      "patchedSha256": "4a263bb8b0ce5b594c6d3936a731b49076e2408d7ce54b2d91e59e6f40a593dd"
+    },
+    {
+      "path": "worker/include/RTC/RTP/Packet.hpp",
+      "pristineSha256": "20d92a430cd364d91a36547189d121f4a3a9bbc2cd839727ab4735fd0bafea42",
+      "patchedSha256": "2408f999c8f66bbc13e5c76396dd188be9cef44b3a1c6ab10eed45e4d620e5f9"
+    },
+    {
+      "path": "worker/src/RTC/RTP/Packet.cpp",
+      "pristineSha256": "4c95f7468b1518fc6bc2476e9f45f2b82f671a31b730e7708fe01ae2bcb8b779",
+      "patchedSha256": "029d3fef38e46d7f0ff8ee54407fd9784df82e190012cf8251307910531994a6"
+    },
+    {
+      "path": "worker/src/RTC/PlainTransport.cpp",
+      "pristineSha256": "77024dbbf686cf534cb0adb0fe1ada01b5b0a8000417a3ff70650689a55e1450",
+      "patchedSha256": "e07c31a6cae4385b3813258e9114ab42204ab19a5c5e6f21f9e8c02d78dfa466"
+    },
+    {
+      "path": "worker/src/RTC/PipeTransport.cpp",
+      "pristineSha256": "c7130086c66a370de45b907d6de263e1a0dcc14708ebb3f5ac6a083f5b2d446b",
+      "patchedSha256": "986191b36c453f1a5962aea7bc39058d6147c32d8590292097cc22adbb1e4a92"
+    },
+    {
+      "path": "worker/test/src/RTC/RTP/TestPacket.cpp",
+      "pristineSha256": "66d9380cfe2069af7a4f6b76bde9868eb1f6fa16c729c8fad9d4b6d7745a5173",
+      "patchedSha256": "09b08e05b7951c75d6c78c1ff86a1186fcad608b5b66e179fd808d4dbe479c77"
+    }
+  ]
+}

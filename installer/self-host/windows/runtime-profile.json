@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "profileId": "windows-self-host-runtime-profile",
+  "sharedRuntimeContractId": "speakeasy-self-host-packaged-runtime",
+  "bootstrapContractId": "speakeasy-self-host-bootstrap",
+  "platform": "windows",
+  "paths": {
+    "INSTALL_ROOT": "%ProgramFiles%\\Speakeasy Self Host",
+    "APP_ROOT": "<INSTALL_ROOT>\\app",
+    "DATA_ROOT": "%ProgramData%\\SpeakeasySelfHost",
+    "CONFIG_ROOT": "<DATA_ROOT>\\config",
+    "LOG_ROOT": "<DATA_ROOT>\\logs",
+    "CERT_ROOT": "<DATA_ROOT>\\certs",
+    "DATABASE_ROOT": "<DATA_ROOT>\\database",
+    "SERVICE_ROOT": "<DATA_ROOT>\\service"
+  },
+  "runtime": {
+    "nodeExecutableRelativePath": "runtime\\node\\node.exe"
+  },
+  "service": {
+    "name": "SpeakeasySelfHost",
+    "displayName": "Speakeasy Self Host",
+    "startMode": "automatic"
+  },
+  "installerShape": {
+    "primaryArtifact": "signed installer exe or msi",
+    "secondaryArtifacts": [
+      "background service wrapper",
+      "first-run bootstrap launcher",
+      "packaged server payload"
+    ]
+  }
+}

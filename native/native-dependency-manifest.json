@@ -1,0 +1,133 @@
+{
+  "$comment": "Provenance manifest for external native build inputs. Verified by scripts/native/verify-native-dependency-manifest.js. Pins for workspace sources live in native/mediasoup_sender/workspace/workspace-pins.json; this file records what is actually staged/vendored in-repo.",
+  "captureAddon": {
+    "wil": {
+      "path": "captureExtensionBuild/deps/wil",
+      "type": "tree",
+      "sha256": "8c2b057b12de212ae9e85cf82e4bc42d1c7900efa8b9eb55dfdb048da646c1c7",
+      "upstream": "https://github.com/microsoft/wil",
+      "license": "MIT",
+      "pin": "vendored in-repo; upstream commit unrecorded"
+    },
+    "robmikhCommon": {
+      "path": "captureExtensionBuild/deps/robmikh.common",
+      "type": "tree",
+      "sha256": "c11aed3dcbdcbb35be8ffc0ca92c1f0cc39236a76190af5d343d7c23897a13d3",
+      "upstream": "https://github.com/robmikh/robmikh.common",
+      "license": "MIT",
+      "pin": "vendored in-repo; upstream commit unrecorded"
+    }
+  },
+  "mediasoupSenderWindows": {
+    "webrtcLib": {
+      "path": "native/mediasoup_sender/deps/libwebrtc/lib/webrtc.lib",
+      "type": "file",
+      "sha256": "ea742010c38a1a294856fd285cafd1ba1619dca753fd926d2c934f493b019db3",
+      "pinRef": "workspace-pins.json#webrtc"
+    },
+    "webrtcInclude": {
+      "path": "native/mediasoup_sender/deps/libwebrtc/include",
+      "type": "tree",
+      "sha256": "e27270f2f8bcbf1a6e76e29fcc18b7cfc31dc40000e52c19cd81548cf4f8d79a",
+      "pinRef": "workspace-pins.json#webrtc"
+    },
+    "webrtcFieldTrials": {
+      "path": "native/mediasoup_sender/deps/libwebrtc/src/api/field_trials.cc",
+      "type": "file",
+      "sha256": "b5f82993430c8a1365e5416036b8a2f5dfaa6bf2709e2e2764812927fe358b3c",
+      "pinRef": "workspace-pins.json#webrtc"
+    },
+    "mediasoupclientLib": {
+      "path": "native/mediasoup_sender/deps/libmediasoupclient/lib/mediasoupclient.lib",
+      "type": "file",
+      "sha256": "d8aac914af69bf413b0ea368b1257bb3874102c437c21aaa1994594f2992d263",
+      "pinRef": "workspace-pins.json#libmediasoupclient"
+    },
+    "mediasoupclientInclude": {
+      "path": "native/mediasoup_sender/deps/libmediasoupclient/include",
+      "type": "tree",
+      "sha256": "575d82335f1de9371aaa6303c1d7ba4d8b161c3f3b635d4c772d5df46bac9354",
+      "pinRef": "workspace-pins.json#libmediasoupclient"
+    },
+    "sdptransformLib": {
+      "path": "native/mediasoup_sender/deps/libsdptransform/lib/sdptransform.lib",
+      "type": "file",
+      "sha256": "6b4d33ef65c2700a19271a13261e3898726ee70571692f237ff0f86fc468929c",
+      "pinRef": "workspace-pins.json#libsdptransform"
+    },
+    "sdptransformInclude": {
+      "path": "native/mediasoup_sender/deps/libsdptransform/include",
+      "type": "tree",
+      "sha256": "db71ef9f23d1273334ba874004baf54706ad43924809dbf9fa74050466e66476",
+      "pinRef": "workspace-pins.json#libsdptransform"
+    },
+    "jsonInclude": {
+      "path": "native/mediasoup_sender/deps/json/include",
+      "type": "tree",
+      "sha256": "d93d8fb42081210b537dff50651c7dd1affef0a3628b76087145b63e0c0d8184",
+      "pinRef": "workspace-pins.json#json"
+    }
+  },
+  "mediasoupSenderLinux": {
+    "webrtcLib": {
+      "path": "libwebrtc/lib/libwebrtc.a",
+      "type": "file",
+      "sha256": "69386600b5b8e1834a3baf2ec0d62f23eb84478c859fcd308d0c30c38809c1fe",
+      "pinRef": "workspace-pins.json#webrtc"
+    },
+    "webrtcLibcxx": {
+      "path": "libwebrtc/lib/buildtools/third_party/libc++/libc++.a",
+      "type": "file",
+      "sha256": "0faa9a29bc998af7aabe7bc13e9e3e823e7955e80d86a737f0a6cf82c6583968",
+      "pinRef": "workspace-pins.json#webrtc"
+    },
+    "webrtcLibcxxAbi": {
+      "path": "libwebrtc/lib/buildtools/third_party/libc++abi/libc++abi.a",
+      "type": "file",
+      "sha256": "45c8332237ef498bc644e58776d1e1ac204dce1bcace920360d06fc0e25eae18",
+      "pinRef": "workspace-pins.json#webrtc"
+    },
+    "mediasoupclientLib": {
+      "path": "libmediasoupclient/lib/libmediasoupclient.a",
+      "type": "file",
+      "sha256": "51b90d5f5e193a4e8878f30e01d8646d335e3559821338f8e565f865bad40aa3",
+      "pinRef": "workspace-pins.json#libmediasoupclient"
+    },
+    "sdptransformLib": {
+      "path": "libsdptransform/lib/libsdptransform.a",
+      "type": "file",
+      "sha256": "42dd7fcadae63290bf1fe9b745c6c5e3f4dcef8e3e9ac2b236197930d11e3f71",
+      "pinRef": "workspace-pins.json#libsdptransform"
+    },
+    "webrtcFieldTrials": {
+      "path": "libwebrtc/src/api/field_trials.cc",
+      "type": "file",
+      "sha256": "b5f82993430c8a1365e5416036b8a2f5dfaa6bf2709e2e2764812927fe358b3c",
+      "pinRef": "workspace-pins.json#webrtc"
+    },
+    "webrtcInclude": {
+      "path": "libwebrtc/include",
+      "type": "tree",
+      "sha256": "c40c7163db7fc604f1758a77aa7ef46d0a6b48b38bbe06eebea397a7980b2ae7",
+      "pinRef": "workspace-pins.json#webrtc"
+    },
+    "jsonInclude": {
+      "path": "json/include",
+      "type": "tree",
+      "sha256": "93c454e3559b950d1beefaf3b8e9cdd47080c0b623f67080bc55535039ae908d",
+      "pinRef": "workspace-pins.json#json"
+    },
+    "mediasoupclientInclude": {
+      "path": "libmediasoupclient/include",
+      "type": "tree",
+      "sha256": "17761f8fd7e61975c253c16bc2ea6c0f000a9583e0ca60f9fafb56d3e60e9c07",
+      "pinRef": "workspace-pins.json#libmediasoupclient"
+    },
+    "sdptransformInclude": {
+      "path": "libsdptransform/include",
+      "type": "tree",
+      "sha256": "219f7a3cf48b4e1b348f72f5bc583d313ad4fb84c3ceb0be38f52e15550a17e4",
+      "pinRef": "workspace-pins.json#libsdptransform"
+    }
+  }
+}

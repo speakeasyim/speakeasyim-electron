@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Awaiting Approval</title>
+    <link rel="stylesheet" href="/css/auth.css">
+    <script src="/js/theme-boot.js"></script>
+  <script>
+    async function signOut() {
+      try { await fetch('/api/auth/sign-out', { method:'POST', credentials:'include' }); } catch(_) {}
+      location.href = '/auth/login';
+    }
+  </script>
+  </head>
+<body>
+  <div class="card">
+    <h1>Waiting for Verification</h1>
+    <p>Your account is awaiting manual approval by an administrator.</p>
+    <p>You will be able to sign in once your account is approved.</p>
+    <p class="hint">If you believe this is a mistake, please contact an administrator.</p>
+    <div class="row">
+      <button class="btn" id="waitingApprovalBackToLogin" type="button">Back to Login</button>
+      <a class="btn secondary" href="/auth/forgot-password">Forgot Password</a>
+    </div>
+  </div>
+  <script>
+    document.getElementById('waitingApprovalBackToLogin')?.addEventListener('click', () => {
+      void signOut();
+    });
+  </script>
+</body>
+</html>

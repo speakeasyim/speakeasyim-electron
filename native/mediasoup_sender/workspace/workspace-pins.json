@@ -1,0 +1,7 @@
+{
+  "depotTools": { "url": "https://chromium.googlesource.com/chromium/tools/depot_tools.git", "commit": "360ca0918027da3637562b93334db9bd68a51f0c" },
+  "webrtc": { "url": "https://webrtc.googlesource.com/src.git", "commit": "36ea4535a500ac137dbf1f577ce40dc1aaa774ef", "branch": "branch-heads/7339", "milestone": "m140" },
+  "libmediasoupclient": { "url": "https://github.com/versatica/libmediasoupclient.git", "commit": "e345bc4720b8d7cf679e95bde93913969c9cd01d", "tag": "3.5.0" },
+  "libsdptransform": { "url": "https://github.com/ibc/libsdptransform.git", "commit": "e33aba7005c563286b19a8c90b9520a4384cc259", "tag": "1.2.10", "note": "fetched by libmediasoupclient CMake FetchContent; pin verified post-configure" },
+  "json": { "url": "https://github.com/nlohmann/json.git", "commit": "9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03", "tag": "v3.11.3" }
+}

@@ -1,0 +1,54 @@
+[package]
+name = "speakeasy_e2ee_mls"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.86"
+description = "Speakeasy MLS/E2EE protocol contracts and WASM bindings"
+license-file = "../../LICENSE"
+publish = false
+
+[lib]
+name = "speakeasy_e2ee_mls"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["native"]
+native = ["dep:aws-lc-rs", "mls-rs/mls-rs-crypto-awslc"]
+wasm = [
+    "dep:ed25519-dalek",
+    "dep:getrandom",
+    "dep:mls-rs-core",
+    "dep:mls-rs-crypto-rustcrypto",
+    "dep:serde-wasm-bindgen",
+    "dep:wasm-bindgen",
+    "getrandom/js",
+    "mls-rs-crypto-rustcrypto/browser",
+]
+
+[dependencies]
+aws-lc-rs = { version = "1.13", optional = true }
+base64 = "0.22"
+bip39 = { version = "2", default-features = false }
+ed25519-dalek = { version = "2", features = ["alloc", "rand_core"], default-features = false, optional = true }
+getrandom = { version = "0.2", default-features = false, optional = true }
+hex = "0.4"
+hkdf = "0.12"
+mls-rs = { version = "0.55.4", default-features = false, features = ["by_ref_proposal", "external_client", "private_message", "serde", "out_of_order", "prior_epoch", "export_key_generation", "secret_tree_access"] }
+mls-rs-core = { version = "0.27.0", default-features = false, optional = true }
+mls-rs-crypto-rustcrypto = { version = "0.22.1", default-features = false, optional = true }
+opaque-ke = { version = "4.0.1", features = ["argon2", "serde"] }
+rand08 = { package = "rand", version = "0.8", features = ["getrandom"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde-wasm-bindgen = { version = "0.6", optional = true }
+sha2 = "0.10"
+thiserror = "2.0"
+wasm-bindgen = { version = "=0.2.100", optional = true }
+zeroize = { version = "1.8", features = ["derive"] }
+
+[dev-dependencies]
+rand = "0.9"
+
+[patch.crates-io]
+mls-rs = { path = "vendor/mls-rs-0.55.4" }

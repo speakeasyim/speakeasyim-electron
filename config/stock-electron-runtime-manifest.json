@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "contractId": "speakeasy-stock-electron-package-v1",
+  "runtimeKind": "stock-electron-package",
+  "runtimeVersions": {
+    "electron": "43.8.13",
+    "chrome": "150.0.7871.250",
+    "node": "24.22.3"
+  },
+  "packageAuthority": {
+    "rootPackage": {
+      "path": "../package.json",
+      "size": 3585,
+      "sha256": "e7d1fee2ebe307676b93408ce0052f3602c356984f50ec99ff91ec6872d1c9ea"
+    },
+    "lockfile": {
+      "path": "../package-lock.json",
+      "size": 169634,
+      "sha256": "58c8e1e33e3edf5559d651bb424322995b117f3b2482b4e07599694b5dc4993c"
+    },
+    "electronPackage": {
+      "path": "../node_modules/electron/package.json",
+      "size": 745,
+      "sha256": "5c36f9b419e9c6713e1168e9ee1a393cce9ee0b303bb54086085e05f6054fcf8"
+    },
+    "checksums": {
+      "path": "../node_modules/electron/checksums.json",
+      "size": 8208,
+      "sha256": "ff3fd1a84ce7199a44734aef250883fc1cc9f50773642d43d947c03e161e8ede"
+    },
+    "npmResolved": "https://registry.npmjs.org/electron/-/electron-43.8.13.tgz",
+    "npmIntegrity": "sha512-IvtRDVsbEAOJtXw0TtGqVoHQ/2DVpEmgtQL0iJvERdm4TcwbaXVbuhpXifvaPDO+9ZdJO3NMS2OsZ7bzP5d+kQ==",
+    "officialArchiveSha256": "305bc5a79c5f0c67918a6a368a71755c780f6160a679a9dfc815c8aa79c00e52"
+  },
+  "runtime": {
+    "platform": "win32",
+    "architecture": "x64",
+    "archive": {
+      "path": "../electron-runtime/stock-win32-x64-43.8.13/electron-v43.8.13-win32-x64.zip",
+      "size": 151160804,
+      "sha256": "305bc5a79c5f0c67918a6a368a71755c780f6160a679a9dfc815c8aa79c00e52"
+    },
+    "extractedDirectory": "../electron-runtime/stock-win32-x64-43.8.13/extracted",
+    "executable": {
+      "relativePath": "electron.exe",
+      "size": 238913024,
+      "sha256": "6c8b8f88017ed8bf67d7821635bfe134a74091105d9e07fcd24ab39491bc5f0d"
+    },
+    "inventory": {
+      "fileCount": 75,
+      "sha256": "3db26313b3c6b1489f8d105eb68f2e2774c49d52a4b802d80d158c9707cc4beb"
+    }
+  }
+}

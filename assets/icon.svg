@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Speakeasy.im icon</title>
+  <rect width="64" height="64" fill="#1e1e2e"/>
+  <path fill="#313244" d="M8 8h48v48H8z"/>
+  <path fill="#11111b" d="M14 14h36v36H14z"/>
+  <path fill="#fab387" d="M22 18h20v4H22zm-4 4h4v8h-4zm4 8h20v4H22zm20 4h4v8h-4zm-20 8h20v4H22z"/>
+</svg>

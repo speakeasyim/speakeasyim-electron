@@ -1,0 +1,91 @@
+/* dark.css */
+/* Dark theme variable overrides */
+:root {
+    --bg-color: #121212;
+    --text-color: #e0e0e0;
+    --primary-color: #e0a458; /* Muted amber */
+    --primary-hover: #c8924f;
+    --secondary-color: #8a5a3c; /* Leather brown */
+    --secondary-hover: #734b32;
+    --border-color: #373737;
+    --input-bg: #1e1e1e;
+    --input-border: #373737;
+    --fieldset-bg: #1e1e1e;
+    --tab-bg: #2c2c2c;
+    --tab-text: #cfcfcf;
+    --tab-hover-bg: #3a3a3a;
+    --tab-active-bg: #121212;
+    --tab-active-text: #e0e0e0;
+    --tab-active-border: #e0a458;
+    --status-text-color: #aaaaaa;
+    --video-bg: #000;
+    --video-header-bg: rgba(255, 255, 255, 0.1);
+    --video-header-text: #fff;
+    --close-button-bg: rgba(255, 0, 0, 0.7);
+    --close-button-hover: rgba(255, 0, 0, 0.9);
+    --resizer-bg: rgba(224, 164, 88, 0.6);
+    --resizer-hover: rgba(224, 164, 88, 0.8);
+    /* Semantic colors */
+    --text-on-primary: #121212;
+    --status-online: #66bb6a;
+    --status-connecting: #ff9800;
+    --status-offline: #666666;
+    --status-busy: #f44336;
+    --error-color: #ef5350;
+    --success-color: #66bb6a;
+    --own-message-bg: rgba(224, 164, 88, 0.08);
+    /* Highlight & mention colors */
+    --highlight-color: #fff176;
+    --mention-color: #79c0ff;
+    --mention-self-color: #ffd54f;
+}
+
+/* Modal text overrides for dark mode */
+.modal__content,
+.modal__btn,
+.modal__title {
+    color: var(--text-color) !important;
+}
+
+/* Form element text override for dark mode */
+input,
+select,
+textarea,
+option {
+    color: var(--text-color);
+    background-color: var(--input-bg);
+}
+
+/* Dark mode audio testing buttons */
+.settings-audio-testing-buttons button {
+    background-color: var(--tab-bg) !important;
+    border-color: var(--tab-bg) !important;
+    color: var(--text-color) !important;
+}
+
+.settings-audio-testing-buttons button:hover {
+    background-color: var(--tab-hover-bg) !important;
+    border-color: var(--tab-hover-bg) !important;
+}
+
+.modal {
+    background-color: rgba(0, 0, 0, 0.8);
+}
+
+.modal-content {
+    background-color: var(--fieldset-bg);
+    color: var(--text-color);
+}
+
+/* Dark theme: code blocks & markdown */
+.message-text code {
+    background: rgba(255, 255, 255, 0.1) !important;
+}
+
+.message-text pre {
+    background: rgba(255, 255, 255, 0.05) !important;
+}
+
+.message-text table th {
+    background: var(--tab-bg) !important;
+}

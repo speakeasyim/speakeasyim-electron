@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https: wss: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; frame-src 'self' blob: https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://player.vimeo.com https://vimeo.com https://w.soundcloud.com https://soundcloud.com https://open.spotify.com https://twitframe.com https://www.instagram.com https://instagram.com https://www.tiktok.com https://tiktok.com https://embed.tiktok.com; object-src 'none'; base-uri 'self';">
+    <title>Speakeasy.im</title>
+    <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+    <link rel="stylesheet" type="text/css" href="stylesheets/icon-shim.css">
+    <link rel="stylesheet" type="text/css" href="stylesheets/main.css">
+    <link rel="stylesheet" type="text/css" href="stylesheets/screen-share-modal.css">
+    <link rel="stylesheet" type="text/css" href="stylesheets/direct-voice-calling.css">
+    <link rel="stylesheet" type="text/css" href="stylesheets/server-sidebar.css">
+    <link rel="stylesheet" type="text/css" href="stylesheets/chat-enhancements.css">
+    <link rel="stylesheet" type="text/css" href="stylesheets/image-preview.css">
+    <link rel="stylesheet" type="text/css" href="stylesheets/capture-shell.css">
+    <script type="text/javascript" src="js/bootstrap/ThemeHeadBoot.js"></script>
+</head>
+<body class="capture-shell">
+        <div id="authPersistenceNotice" role="status" hidden>
+            <p>Your sign-in could not be saved on this device. This session still works, but reopening requires sign-in. Check that your disk has free space and is writable, then retry.</p>
+            <button id="authPersistenceRetry" type="button">Retry save</button>
+        </div>
+        <div id="localSealNotice" role="status" hidden>
+            <p id="localSealNoticeText"></p>
+            <form id="localSealForm">
+                <input id="localSealPassphrase" type="password" autocomplete="new-password" aria-label="Device passphrase">
+                <input id="localSealPassphraseConfirm" type="password" autocomplete="new-password" aria-label="Confirm device passphrase">
+                <button id="localSealSubmit" type="submit"></button>
+                <button id="localSealSkip" type="button" hidden>Continue without unlocking</button>
+            </form>
+            <p id="localSealStatus" role="alert"></p>
+        </div>
+        <div id="serverUnavailableNotice" role="status" hidden>
+            <p>Can't reach this server right now. You're still signed in; retrying automatically.</p>
+        </div>
+
+
+<!-- ============================================ -->
+<!-- App Layout: Logo + Sidebar + Main Content    -->
+<!-- ============================================ -->
+<div class="app-header-bar">
+    <div class="app-brand-mark" aria-hidden="true">S</div>
+    <h1 class="app-logo">
+        <span class="app-logo-wordmark">SPEAKEASY</span>
+    </h1>
+    <div class="server-icon-strip">
+        <!-- Server icons rendered by ServerSidebarManager -->
+        <button class="server-add-btn" title="Add Server">+</button>
+        <button class="server-gear-btn" title="Settings"><svg class="pixel-icon" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M8 8H16V16H8ZM10 2H14V8H10ZM10 16H14V22H10ZM2 10H8V14H2ZM16 10H22V14H16ZM4 6H8V8H4ZM16 6H20V8H16ZM4 16H8V18H4ZM16 16H20V18H16ZM10 14H14V10H10Z" fill="currentColor"/></svg></button>
+    </div>
+</div>
+<div class="app-layout">
+
+    <!-- Server Sidebar -->
+    <aside id="serverSidebar">
+        <!-- Expanded Panel (shows on click) -->
+        <div class="server-sidebar-expanded">
+            <!-- Content rendered dynamically by ServerSidebarManager -->
+        </div>
+    </aside>
+
+    <fieldset id="fs_auth" class="control-group" style="display:none;">
+        <legend>User Authentication</legend>
+
+        <!-- Login Form -->
+        <div id="loginForm" class="auth-form">
+            <div class="input-group">
+                <label for="loginEmail">Email:</label>
+                <input type="email" id="loginEmail" placeholder="your@email.com" required>
+            </div>
+            <div class="input-group">
+                <label for="loginPassword">Password:</label>
+                <input type="password" id="loginPassword" placeholder="password" required>
+            </div>
+            <div class="input-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="rememberMe">
+                    Remember me
+                </label>
+            </div>
+            <div class="button-group">
+                <button id="btn_login" type="submit">Login</button>
+                <button id="btn_showSignup" type="button" class="secondary">Sign Up</button>
+            </div>
+            <div id="socialLoginSection" class="social-login-section" style="display:none;">
+                <div class="social-login-label">or continue with</div>
+                <div id="socialLoginButtons" class="social-login-buttons"></div>
+                <div class="input-group" id="socialInviteCodeGroup">
+                    <label for="socialInviteCode">Invite Code:</label>
+                    <input type="text" id="socialInviteCode" placeholder="invite code">
+                </div>
+                <div id="socialLoginStatus" class="status-text"></div>
+            </div>
+            <div class="auth-links">
+                <a href="#" id="forgotPasswordLink">Forgot password?</a>
+                <span id="forgetMeSeparator" style="display:none;"> | </span>
+                <a href="#" id="forgetMeLink" style="display:none;">Forget saved login</a>
+            </div>
+            <div id="loginStatus" class="status-text"></div>
+        </div>
+
+        <!-- Signup Form -->
+        <div id="signupForm" class="auth-form" style="display: none;">
+            <div class="input-group">
+                <label for="signupEmail">Email:</label>
+                <input type="email" id="signupEmail" placeholder="your@email.com" required>
+            </div>
+            <div class="input-group">
+                <label for="signupPassword">Password:</label>
+                <input type="password" id="signupPassword" placeholder="minimum 8 characters" required minlength="8">
+            </div>
+            <div class="input-group">
+                <label for="signupConfirmPassword">Confirm Password:</label>
+                <input type="password" id="signupConfirmPassword" placeholder="confirm password" required>
+            </div>
+            <div class="input-group">
+                <label for="signupDisplayName">Display Name:</label>
+                <input type="text" id="signupDisplayName" placeholder="Your Name" required>
+            </div>
+            <div class="input-group">
+                <label for="inviteCode" id="inviteCodeLabel">Invite Code:</label>
+                <input type="text" id="inviteCode" placeholder="invite code">
+            </div>
+            <div class="button-group">
+                <button id="btn_signup" type="submit">Sign Up</button>
+                <button id="btn_showLogin" type="button" class="secondary">Back to Login</button>
+            </div>
+            <div id="signupStatus" class="status-text"></div>
+        </div>
+
+        <!-- Password Reset Form -->
+        <div id="passwordResetForm" class="auth-form" style="display: none;">
+            <div class="input-group">
+                <label for="resetEmail">Email:</label>
+                <input type="email" id="resetEmail" placeholder="your@email.com" required>
+            </div>
+            <div class="button-group">
+                <button id="btn_resetPassword" type="submit">Send Reset Link</button>
+                <button id="btn_backToLogin" type="button" class="secondary">Back to Login</button>
+            </div>
+            <div id="resetStatus" class="status-text"></div>
+        </div>
+        <!-- Two-Factor Challenge Form -->
+        <div id="twoFactorForm" class="auth-form" style="display: none;">
+            <div class="input-group">
+                <label for="twoFactorCode">Verification code:</label>
+                <input type="text" id="twoFactorCode" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="12" required>
+            </div>
+            <div class="input-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="trustThisDevice">
+                    Trust this device (skip verification here until an administrator-configured period elapses)
+                </label>
+            </div>
+            <div class="button-group">
+                <button id="btn_verifyTwoFactor" type="submit">Verify</button>
+                <button id="btn_cancelTwoFactor" type="button" class="secondary">Back to Login</button>
+            </div>
+            <div class="auth-links">
+                <a href="#" id="sendTwoFactorOtpLink" style="display:none;">Email me a code</a>
+                <span id="twoFactorMethodSeparator" style="display:none;"> | </span>
+                <a href="#" id="useBackupCodeLink">Use a backup code instead</a>
+            </div>
+            <div id="twoFactorStatus" class="status-text"></div>
+        </div>
+        <div id="sidebarAuthActions" class="sidebar-auth-actions" style="display:none;">
+            <button id="btn_logout" class="secondary" type="button">Logout</button>
+        </div>
+    </fieldset>
+
+    <fieldset id="fs_connection" class="control-group" style="display: none;">
+        <legend>WebSocket Connection</legend>
+        <div class="button-group">
+            <button id="btn_connect">Connect to Server</button>
+            <button id="btn_disconnect" disabled>Disconnect</button>
+            <span id="connection_status" class="status-text"></span>
+        </div>
+    </fieldset>
+
+    <!-- Main Content Area -->
+    <main id="mainContent">
+        <!-- Chat View (always visible, no tab switching) -->
+        <div id="chatView">
+            <div id="chatTab" class="tab-content">
+                <div class="chat-container">
+                    <!-- Main Chat Layout -->
+                    <div class="chat-main-layout">
+                        <!-- Two Column Content Area -->
+                        <div class="chat-content-columns">
+                            <!-- Left Sidebar: Available Rooms -->
+                            <div class="chat-sidebar">
+                                <div id="channelSidebarTitle" class="channel-sidebar-title">Server</div>
+                                <div class="sidebar-header">
+                                    <h3>Available Rooms</h3>
+                                    <button id="muteIconRoom" class="room-action-btn small" title="Join a voice room or call to mute" type="button" disabled>
+                                        <svg class="pixel-icon" id="mic_icon_svg" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M10 2H14V4H16V10H8V4H10ZM6 6H8V14H6ZM8 14H10V16H8ZM10 16H14V18H10ZM14 14H16V16H14ZM16 6H18V14H16ZM11 18H13V20H11ZM8 20H16V22H8Z" fill="currentColor"/></svg>
+                                        <span id="room_mic_status" class="status-text"></span>
+                                    </button>
+                                    <button id="btn_shareScreen" class="room-action-btn small has-label" title="Join a voice room to share your screen" type="button" disabled>
+                                        <svg class="pixel-icon" id="share_screen_icon" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M4 2H20V4H22V18H20V20H4V18H2V4H4V2ZM5 5V17H19V5ZM11 6H13V7H14V8H15V9H16V10H14V15H10V10H8V9H9V8H10V7H11V6Z" fill="currentColor"/></svg>
+                                        <span id="share_screen_status" class="status-text">Share</span>
+                                    </button>
+                                    <button id="btn_toggleCamera" class="room-action-btn small has-label" title="Join a voice room to turn camera on" aria-label="Toggle camera" type="button" disabled>
+                                        <svg class="pixel-icon" id="camera_icon" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M16 9H18V7H20V5H22V19H20V17H18V15H16V19H2V5H16V9ZM4 17H14V7H4V17Z" fill="currentColor"/></svg>
+                                        <span id="camera_status" class="status-text">Camera</span>
+                                    </button>
+                                    <button id="btn_soundboard" class="room-action-btn small has-label" title="Soundboard" aria-label="Soundboard" type="button">
+                                        <svg class="pixel-icon" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M11 2H17V4H19V8H17V6H15V4H13V16H11ZM9 16H13V20H9V22H5V20H7V18H9Z" fill="currentColor"/></svg>
+                                        <span class="status-text">Sounds</span>
+                                    </button>
+                                </div>
+
+                                <!-- Combined Room List (Speak + Chat + Post) -->
+                                <div id="allRoomsList" class="rooms-list">
+                                    <div class="rooms-list-main">
+                                        <div id="roomDirectoryStatus" class="no-rooms-message" role="status" hidden></div>
+                                        <section class="capture-room-section">
+                                            <div class="capture-room-heading">
+                                                <span class="capture-room-heading-icon" aria-hidden="true">
+                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                                        <path d="M6.5 11H5.5V10H4.5V9H5.5V3H4.5V2H5.5V1H6.5V11ZM4.5 9H3.5V8H4.5V9ZM9.5 9H7.5V8H9.5V9ZM3.5 5H2.5V7H3.5V8H1.5V4H3.5V5ZM10.5 8H9.5V4H10.5V8ZM8.5 7H7.5V5H8.5V7ZM4.5 4H3.5V3H4.5V4ZM9.5 4H7.5V3H9.5V4Z" fill="currentColor"></path>
+                                                    </svg>
+                                                </span>
+                                                <span class="capture-room-heading-label">Speak</span>
+                                            </div>
+                                            <div id="listRooms" class="room-tabs">
+                                                <!-- Speak rooms will be populated here with mic icons -->
+                                            </div>
+                                        </section>
+                                        <section class="capture-room-section">
+                                            <div class="capture-room-heading">
+                                                <span class="capture-room-heading-icon" aria-hidden="true">
+                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                                        <path d="M11 9H3V8H10V2H2V9H3V10H2V11H1V1H11V9ZM4.5 5.5H3.5V4.5H4.5V5.5ZM6.5 5.5H5.5V4.5H6.5V5.5ZM8.5 5.5H7.5V4.5H8.5V5.5Z" fill="currentColor"></path>
+                                                    </svg>
+                                                </span>
+                                                <span class="capture-room-heading-label">Chat</span>
+                                            </div>
+                                            <div id="textRoomsList" class="room-tabs">
+                                                <!-- Chat rooms will be populated here with chat bubble icons -->
+                                            </div>
+                                        </section>
+                                        <section class="capture-room-section">
+                                            <div class="capture-room-heading">
+                                                <span class="capture-room-heading-icon" aria-hidden="true">
+                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                                        <path d="M6 1C7.10457 1 8 1.89543 8 3C8 4.10457 7.10457 5 6 5C4.89543 5 4 4.10457 4 3C4 1.89543 4.89543 1 6 1ZM2 11V9C2 7.89543 2.89543 7 4 7H8C9.10457 7 10 7.89543 10 9V11H9V9C9 8.44772 8.55228 8 8 8H4C3.44772 8 3 8.44772 3 9V11H2Z" fill="currentColor"></path>
+                                                    </svg>
+                                                </span>
+                                                <span class="capture-room-heading-label">Private</span>
+                                                <button id="newPrivateConversationButton" type="button" class="secondary small" style="margin-left:auto;" aria-label="Start a private conversation" title="Start a private conversation">+ New</button>
+                                            </div>
+                                            <button id="privateConversationInvitesBanner" type="button" class="private-invites-banner" hidden></button>
+                                            <div id="privateConversationsList" class="room-tabs">
+                                                <!-- Private conversations will be populated here -->
+                                            </div>
+                                        </section>
+                                        <section class="capture-room-section">
+                                            <div class="capture-room-heading">
+                                                <span class="capture-room-heading-icon" aria-hidden="true">
+                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                                        <path d="M3 1H4V4H7V1H8V4H10V5H8V7H10V8H8V11H7V8H4V11H3V8H1V7H3V5H1V4H3V1ZM4 5V7H7V5H4Z" fill="currentColor"></path>
+                                                    </svg>
+                                                </span>
+                                                <span class="capture-room-heading-label">Post</span>
+                                            </div>
+                                            <div id="forumRoomsList" class="room-tabs">
+                                                <!-- Post rooms will be populated here -->
+                                            </div>
+                                        </section>
+                                    </div>
+                                </div>
+
+                                <!-- Soundboard Panel -->
+                                <div id="soundboardPanel" class="soundboard-panel" style="display:none;">
+                                    <div class="soundboard-header">
+                                        <h4>Soundboard</h4>
+                                        <button id="soundboardSettingsBtn" class="soundboard-settings-btn" title="Settings" type="button">
+                                            <i class="fas fa-cog"></i>
+                                        </button>
+                                        <button id="soundboardUploadBtn" class="soundboard-upload-btn" title="Upload Sound" type="button">
+                                            <i class="fas fa-plus"></i>
+                                        </button>
+                                        <input type="file" id="soundboardFileInput" accept="audio/mpeg,audio/wav,audio/ogg,audio/webm,audio/mp4" style="display:none;" />
+                                    </div>
+                                    <div id="soundboardGrid" class="soundboard-grid"></div>
+                <div id="soundboardActionStatus" class="soundboard-action-status" role="status" aria-live="polite"></div>
+                                    <div id="soundboardEmptyState" class="soundboard-empty" style="display:none;">
+                                        <p>No sounds yet. Click + to upload.</p>
+                                    </div>
+                                    <!-- Admin Settings (collapsible) -->
+                                    <div id="soundboardSettingsPanel" class="soundboard-settings-panel" style="display:none;">
+                                        <div class="soundboard-settings-form">
+                                            <div class="soundboard-setting-row">
+                                                <label for="soundboardEnabled">Enabled:</label>
+                                                <input type="checkbox" id="soundboardEnabled" checked>
+                                            </div>
+                                            <div class="soundboard-setting-row">
+                                                <label for="soundboardMaxSounds">Max Sounds:</label>
+                                                <input type="number" id="soundboardMaxSounds" min="1" max="500" value="50" style="width:60px;">
+                                            </div>
+                                            <div class="soundboard-setting-row">
+                                                <label for="soundboardMaxFileSize">Max File Size (KB):</label>
+                                                <input type="number" id="soundboardMaxFileSize" value="2048" style="width:80px;">
+                                            </div>
+                                            <div class="soundboard-setting-row">
+                                                <label for="soundboardMaxDuration">Max Duration (sec):</label>
+                                                <input type="number" id="soundboardMaxDuration" value="10" style="width:60px;">
+                                            </div>
+                                            <div class="soundboard-setting-row">
+                                                <label for="soundboardCooldown">Cooldown (ms):</label>
+                                                <input type="number" id="soundboardCooldown" min="0" max="30000" value="1000" style="width:80px;">
+                                            </div>
+                                            <div class="soundboard-setting-row">
+                                                <button id="soundboardSaveSettings" class="secondary small" type="button">Save</button>
+                                                <span id="soundboardSettingsStatus" class="soundboard-settings-status"></span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Main Content Area -->
+                            <div class="chat-main">
+                                <div id="chatMainHeader" class="chat-main-header" data-active-subtab="remoteStreams">
+                                    <div class="content-subtabs">
+                                        <button class="subtab-button active" data-subtab="remoteStreams" title="Remote Streams">
+                                            <span class="subtab-icon" aria-hidden="true">
+                                                <svg class="pixel-icon" width="14" height="14" viewBox="0 0 24 24" fill="none">
+                                                    <path d="M16 9H18V7H20V5H22V19H20V17H18V15H16V19H2V5H16V9ZM4 17H14V7H4V17Z" fill="currentColor"></path>
+                                                </svg>
+                                            </span>
+                                            <span class="subtab-label">Streams</span>
+                                        </button>
+                                        <span class="content-header-separator" aria-hidden="true">|</span>
+                                        <button class="subtab-button" data-subtab="forum" title="Forum">
+                                            <span class="subtab-icon" aria-hidden="true">#</span>
+                                            <span class="subtab-label">Forum</span>
+                                        </button>
+                                        <span class="content-header-separator" aria-hidden="true">|</span>
+                                        <button class="subtab-button" data-subtab="textChat" title="Text Chat">
+                                            <span class="subtab-icon" aria-hidden="true">
+                                                <svg class="pixel-icon" width="14" height="14" viewBox="0 0 12 12" fill="none">
+                                                    <path d="M11 9H3V8H10V2H2V9H3V10H2V11H1V1H11V9ZM4.5 5.5H3.5V4.5H4.5V5.5ZM6.5 5.5H5.5V4.5H6.5V5.5ZM8.5 5.5H7.5V4.5H8.5V5.5Z" fill="currentColor"></path>
+                                                </svg>
+                                            </span>
+                                            <span class="subtab-label">Chat</span>
+                                        </button>
+                                    </div>
+                                    <div id="chatHeader" class="chat-header" style="display:none;">
+                                        <span class="content-header-separator content-header-separator-title" aria-hidden="true">&gt;</span>
+                                        <h3 id="channelName"></h3>
+                                        <div class="chat-header-controls">
+                                            <button id="startConversationCallBtn" class="chat-header-call-btn" title="Start voice call" style="display:none;"><i class="fas fa-phone"></i></button>
+                                            <div class="search-container">
+                                                <input type="text" id="messageSearch" placeholder="Search messages..." class="search-input">
+                                                <button id="btn_clearSearch" class="clear-search-btn" style="display:none;">&#x2715;</button>
+                                            </div>
+                                            <label for="messageSearchRegex" class="search-option" title="Treat search as JavaScript regular expression. Use /pattern/flags to provide flags.">
+                                                <input type="checkbox" id="messageSearchRegex" /> Regex
+                                            </label>
+                                            <button id="btn_toggleRoomSounds" class="room-sounds-toggle" title="Mute this room" disabled>🔔</button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Remote Streams Subtab -->
+                                <div id="remoteStreamsSubtab" class="subtab-content active">
+                                    <div class="remote-video-area">
+                                            <div id="remoteStreamsContainer" class="resizable video-container remote-streams-container">
+                                            <div id="remoteGrid" class="remote-grid">
+                                                <!-- Remote streams will be added here -->
+                                                <div class="empty-state" id="remoteStreamsEmpty">
+                                                    <div class="empty-state-icon"><svg class="pixel-icon" width="48" height="48" viewBox="0 0 24 24" fill="none"><path d="M4 2H20V4H22V18H20V20H4V18H2V4H4V2ZM5 5V17H19V5ZM11 6H13V7H14V8H15V9H16V10H14V15H10V10H8V9H9V8H10V7H11V6Z" fill="currentColor"/></svg></div>
+                                                    <div class="empty-state-title">No Active Streams</div>
+                                                    <div class="empty-state-description">Join a voice room and share your screen, or watch someone else's share.</div>
+                                                </div>
+                                            </div>
+                                            <div class="resizer"></div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Text Chat Subtab -->
+                                <div id="textChatSubtab" class="subtab-content">
+                                    <div id="conversationCallPanel" class="conversation-call-panel" style="display:none;"></div>
+                                    <div id="messagesContainer" class="messages-container">
+                                        <div id="noChannelSelected" class="no-channel-selected">
+                                            <p>Select a room to start chatting or viewing streams</p>
+                                        </div>
+                                        <div id="messagesTopLoader" class="messages-top-loader" style="display:none;"></div>
+                                        <div id="messagesList" class="messages-list" style="display:none;">
+                                            <!-- Messages will be populated here -->
+                                        </div>
+                                        <div id="newMessagesIndicator" class="new-messages-indicator" style="display:none;">New messages — click to jump</div>
+                                    </div>
+
+                                    <div id="messageInputContainer" class="message-input-container" style="display:none;">
+                                        <div id="typingIndicator" class="typing-indicator">
+                                            <span class="typing-text"></span>
+                                            <span class="typing-dots">
+                                                <span class="dot"></span>
+                                                <span class="dot"></span>
+                                                <span class="dot"></span>
+                                            </span>
+                                        </div>
+                                        <div class="message-input-wrapper">
+                                            <input type="file" id="fileInput" style="display: none;" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.zip,.rar">
+                                            <div id="messageEditor" class="message-editor"></div>
+                                            <button id="btn_createPoll" type="button" class="overtype-toolbar-button" title="Create a poll" aria-label="Create a poll"></button>
+                                            <button id="btn_sendMessage" class="send-button">
+                                                <i class="fas fa-paper-plane"></i>
+                                            </button>
+                                        </div>
+                                        <div id="attachmentPreview" class="attachment-preview" style="display: none;">
+                                            <!-- File attachments preview will be shown here -->
+                                        </div>
+                                    </div><!-- end messageInputContainer -->
+                                </div><!-- end textChatSubtab -->
+
+                                <!-- Forum Subtab -->
+                                <div id="forumSubtab" class="subtab-content">
+                                    <div id="forumRoot" class="forum-root">
+                                        <aside class="forum-boards-panel">
+                                            <div class="forum-panel-header">
+                                                <h3 id="forumRoomTitle">Forum</h3>
+                                                <span id="forumUnreadBadge" class="forum-unread-badge" style="display:none;"></span>
+                                            </div>
+                                            <div id="forumBoardList" class="forum-board-list"></div>
+                                            <form id="forumBoardForm" class="forum-inline-form">
+                                                <input type="text" id="forumBoardName" placeholder="Board name" maxlength="120">
+                                                <button type="submit" class="btn-secondary small">Add</button>
+                                            </form>
+                                            <div id="forumStatus" class="forum-status" role="status" aria-live="polite"></div>
+                                        </aside>
+                                        <section class="forum-threads-panel">
+                                            <div class="forum-panel-header">
+                                                <h3 id="forumBoardTitle">Boards</h3>
+                                            </div>
+                                            <div id="forumThreadList" class="forum-thread-list"></div>
+                                            <form id="forumThreadForm" class="forum-thread-form">
+                                                <input type="text" id="forumThreadTitle" placeholder="Thread title" maxlength="200">
+                                                <div id="forumThreadMessage" class="message-editor forum-message-editor"></div>
+                                                <input type="file" id="forumThreadFiles" class="forum-file-input" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.zip,.rar">
+                                                <div id="forumThreadFilePreview" class="forum-file-preview" hidden></div>
+                                                <button type="submit" class="btn-primary small">Post</button>
+                                            </form>
+                                        </section>
+                                        <section class="forum-detail-panel">
+                                            <div class="forum-thread-header">
+                                                <div>
+                                                    <h3 id="forumThreadTitleLabel">Select a thread</h3>
+                                                    <div id="forumThreadMeta" class="forum-thread-meta"></div>
+                                                </div>
+                                                <div class="forum-thread-actions">
+                                                    <button id="forumPinThread" class="btn-secondary small" type="button" style="display:none;">Pin</button>
+                                                    <button id="forumLockThread" class="btn-secondary small" type="button" style="display:none;">Lock</button>
+                                                </div>
+                                            </div>
+                                            <button id="forumLoadOlder" class="secondary small" type="button" style="display:none;">Load older</button>
+                                            <div id="forumMessageList" class="forum-message-list"></div>
+                                            <form id="forumReplyForm" class="forum-reply-form">
+                                                <div id="forumReplyMessage" class="message-editor forum-message-editor"></div>
+                                                <input type="file" id="forumReplyFiles" class="forum-file-input" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.zip,.rar">
+                                                <div id="forumReplyFilePreview" class="forum-file-preview" hidden></div>
+                                                <button type="submit" class="btn-primary small">Reply</button>
+                                            </form>
+                                            <details class="forum-poll-reply">
+                                                <summary>Poll</summary>
+                                                <form id="forumPollForm" class="forum-poll-form">
+                                                    <input type="text" id="forumPollQuestion" placeholder="Question" maxlength="500">
+                                                    <textarea id="forumPollOptions" placeholder="One option per line" maxlength="2000"></textarea>
+                                                    <button type="submit" class="btn-secondary small">Post poll</button>
+                                                </form>
+                                            </details>
+                                        </section>
+                                    </div>
+                                </div><!-- end forumSubtab -->
+                            </div><!-- end chat-main -->
+                        </div><!-- end chat-content-columns -->
+                    </div><!-- end chat-main-layout -->
+                </div><!-- end chat-container -->
+            </div><!-- end chatTab -->
+        </div><!-- end chatView -->
+    </main><!-- end mainContent -->
+
+</div><!-- end app-layout -->
+
+<!-- ============================================ -->
+<!-- Settings Panel (slide-out from left)         -->
+<!-- ============================================ -->
+<div id="settingsPanelBackdrop"></div>
+<div id="settingsPanel">
+    <div class="settings-panel-header">
+        <h2>Settings</h2>
+        <button class="settings-panel-close">&times;</button>
+    </div>
+    <div class="settings-panel-tabs">
+        <button class="settings-tab-btn active" data-settings-tab="prefs">Preferences</button>
+        <button class="settings-tab-btn" data-settings-tab="updates">App Updates</button>
+        <button class="settings-tab-btn" data-settings-tab="logging">Logging</button>
+    </div>
+    <div class="settings-panel-body">
+        <!-- Preferences Content -->
+        <div id="settingsPrefsContent">
+            <fieldset id="settingsProfileSection" class="control-group" style="display:none;">
+                <legend>Profile</legend>
+                <div id="userStatusDisplay" class="user-status" style="display: none;">
+                    <div class="user-info">
+                        <div class="user-avatar">
+                            <span id="userInitials"></span>
+                            <img id="userAvatarImage" class="user-avatar-image" alt="User avatar" style="display:none;" />
+                        </div>
+                        <div class="user-details">
+                            <div class="user-name-row">
+                                <span id="userDisplayName"></span>
+                                <button id="btn_editDisplayName" class="secondary small" type="button">Edit</button>
+                            </div>
+                            <div class="user-profile-actions">
+                                <span class="avatar-upload-control">
+                                    <button id="btn_uploadAvatar" class="secondary small" type="button" tabindex="-1">Change Avatar</button>
+                                    <input type="file" id="avatarFileInput" accept="image/png,image/jpeg,image/webp" aria-label="Change avatar" />
+                                </span>
+                                <button id="btn_removeAvatar" class="secondary small" type="button">Remove Avatar</button>
+                            </div>
+                            <span id="userProfileStatus" class="status-text"></span>
+                        </div>
+                    </div>
+                </div>
+            </fieldset>
+            <fieldset id="settingsSecuritySection" class="control-group" style="display:none;">
+                <legend>Security</legend>
+                <div id="twoFactorStatusDisplay">
+                    <p id="twoFactorSecurityStatus" class="status-text"></p>
+                    <div class="button-group">
+                        <button id="btn_enableTwoFactor" class="secondary small" type="button">Enable Two-Factor</button>
+                        <button id="btn_disableTwoFactor" class="secondary small" type="button" style="display:none;">Disable Two-Factor</button>
+                    </div>
+                    <div id="twoFactorDisableConfirm" style="display:none; margin-top:8px;">
+                        <div class="input-group">
+                            <label for="twoFactorDisablePassword">Confirm your password to disable:</label>
+                            <input type="password" id="twoFactorDisablePassword">
+                        </div>
+                        <div class="button-group">
+                            <button id="btn_confirmDisableTwoFactor" type="button">Confirm Disable</button>
+                            <button id="btn_cancelDisableTwoFactor" class="secondary" type="button">Cancel</button>
+                        </div>
+                    </div>
+                </div>
+            </fieldset>
+            <fieldset class="control-group">
+                <legend>Theme</legend>
+                <div class="input-group">
+                    <label for="themeSelector">Theme:</label>
+                    <select id="themeSelector">
+                        <option value="default">Slate</option>
+                        <option value="dark">Dark</option>
+                        <option value="dark-flat">Dark (Flat)</option>
+                        <option value="whiskey">Whiskey</option>
+                        <option value="whiskey-flat">Whiskey (Flat)</option>
+                        <option value="catppuccin-macchiato">Catppuccin Macchiato</option>
+                        <option value="catppuccin-macchiato-flat">Catppuccin Macchiato (Flat)</option>
+                        <option value="catppuccin-mocha">Catppuccin Mocha</option>
+                        <option value="catppuccin-mocha-flat" selected>Catppuccin Mocha (Flat)</option>
+                        <option value="catppuccin-latte">Catppuccin Latte (Light)</option>
+                        <option value="catppuccin-latte-flat">Catppuccin Latte (Light, Flat)</option>
+                        <option value="default-custom">Slate (Custom)</option>
+                        <option value="dark-custom">Dark (Custom)</option>
+                    </select>
+                </div>
+            </fieldset>
+            <div id="themeCustomizationPanel" style="display:none;">
+                <fieldset class="control-group">
+                    <legend>Custom Theme Colors</legend>
+                    <div id="colorPickersContainer"></div>
+                    <button id="resetCustomTheme" class="secondary">Reset to Theme Defaults</button>
+                </fieldset>
+            </div>
+            <fieldset class="control-group">
+                <legend>Privacy</legend>
+                <div class="input-group settings-checkbox-row">
+                    <label for="mediaEmbedsClickToLoad">Click to load media embeds:</label>
+                    <input type="checkbox" id="mediaEmbedsClickToLoad">
+                </div>
+                <div class="input-group">
+                    <small class="settings-help-text">
+                        Prevents media providers from loading until the embed is clicked.
+                    </small>
+                </div>
+            </fieldset>
+            <fieldset id="settingsConversationArchiveSection" class="control-group">
+                <legend>Conversation archive</legend>
+                <div class="input-group">
+                    <small class="settings-help-text">
+                        Conversations you no longer have access to. Their history is saved on this device and is read only.
+                    </small>
+                </div>
+                <div id="conversationArchiveList" class="conversation-archive-list"></div>
+            </fieldset>
+            <fieldset class="control-group">
+                <legend>Audio Devices</legend>
+                <div class="input-group">
+                    <label for="audioInput">Input:</label>
+                    <select id="audioInput"></select>
+                </div>
+                <div class="input-group">
+                    <label for="audioOutput">Output:</label>
+                    <select id="audioOutput"></select>
+                </div>
+            </fieldset>
+
+            <fieldset class="control-group">
+                <legend>Camera</legend>
+                <div class="input-group">
+                    <label for="cameraDeviceSelect">Camera:</label>
+                    <select id="cameraDeviceSelect" title="Camera device" aria-label="Camera device"></select>
+                </div>
+                <div class="input-group">
+                    <label for="cameraQualitySelect">Send Quality:</label>
+                    <select id="cameraQualitySelect" title="Camera quality" aria-label="Camera quality">
+                        <option value="qvga">240p</option>
+                        <option value="vga">480p</option>
+                        <option value="hd">720p</option>
+                    </select>
+                </div>
+            </fieldset>
+
+            <fieldset class="control-group">
+                <legend>Stream Quality</legend>
+                <div class="input-group">
+                    <label for="screenShareReceiveQuality">Watch Quality:</label>
+                    <select id="screenShareReceiveQuality">
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                    </select>
+                </div>
+                <div class="input-group">
+                    <label for="screenShareReceiveFps">Watch FPS:</label>
+                    <select id="screenShareReceiveFps">
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                    </select>
+                </div>
+            </fieldset>
+
+            <fieldset class="control-group">
+                <legend>Audio Testing</legend>
+                <div class="button-group settings-audio-testing-buttons">
+                    <audio id="remoteAudio" style="display: none;"></audio>
+                    <button id="testSoundButton">Test Speakers</button>
+                    <button id="micLoopbackButton">Mic Test</button>
+                </div>
+                <div class="input-group" style="margin-top: 10px; align-items: center;">
+                    <label style="width: 120px;">Live Level:</label>
+                    <div id="audioLevelMeter" class="settings-level-meter">
+                        <div id="audioLevelBar" style="position:absolute; left:0; top:0; bottom:0; width:0%; background: linear-gradient(90deg, var(--success-color), var(--warning-color), var(--error-color));"></div>
+                    </div>
+                    <span id="audioLevelValue" style="margin-left: 8px; min-width: 36px; display:inline-block; text-align:right;">0</span>
+                </div>
+                <div id="audioWarning" class="settings-warning-text"></div>
+                <small>Changes apply to the mic test immediately.</small>
+            </fieldset>
+
+            <fieldset class="control-group">
+                <legend>Mic Processing</legend>
+                <div class="input-group">
+                    <label for="micInputGain">Input Gain:</label>
+                    <input type="range" id="micInputGain" min="-12" max="24" step="1" value="0">
+                    <span id="micInputGainValue">0 dB</span>
+                </div>
+                <div class="input-group">
+                    <label for="micGateThreshold">Noise Gate Threshold:</label>
+                    <input type="range" id="micGateThreshold" min="-80" max="-20" step="1" value="-50">
+                    <span id="micGateThresholdValue">-50 dB</span>
+                </div>
+                <div class="input-group">
+                    <label for="micOutputVolume">Send Volume:</label>
+                    <input type="range" id="micOutputVolume" min="0" max="200" step="1" value="100">
+                    <span id="micOutputVolumeValue">100%</span>
+                </div>
+                <div class="input-group">
+                    <label for="micProcessingMode">Mode:</label>
+                    <select id="micProcessingMode">
+                        <option value="native">Voice Cleanup</option>
+                        <option value="native-dtln-light">Voice Cleanup + Light DTLN</option>
+                        <option value="rnnoise">RNNoise WASM</option>
+                        <option value="raw">Raw Audio</option>
+                        <option value="dtln">DTLN Original</option>
+                        <option value="dtln-optimized" selected>DTLN Improved</option>
+                    </select>
+                </div>
+                <div class="input-group">
+                    <label for="micProcessingPreset">Strength:</label>
+                    <select id="micProcessingPreset">
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high" selected>High</option>
+                    </select>
+                </div>
+                <div class="input-group settings-checkbox-row" id="micProcessingAdvancedGroup">
+                    <label for="micProcessingUseAdvancedBlend">Custom Processing Level</label>
+                    <input type="checkbox" id="micProcessingUseAdvancedBlend">
+                </div>
+                <div class="input-group settings-slider-row" id="micProcessingAdvancedBlendGroup">
+                    <input type="range" id="micProcessingAdvancedBlend" min="0" max="1" step="0.05" value="0.5">
+                </div>
+                <div id="micProcessingWarning" class="settings-warning-text"></div>
+            </fieldset>
+
+            <fieldset class="control-group">
+                <legend>Push-to-Talk</legend>
+                <div class="input-group">
+                    <label for="pushToTalkKey">Push-to-Talk Key:</label>
+                    <input type="text" id="pushToTalkKey" placeholder="Click to capture key/mouse button" readonly
+                           class="settings-input-readonly">
+                    <button id="pushToTalkKeyClear" class="secondary">Clear</button>
+                </div>
+                <div class="input-group">
+                    <small class="settings-help-text">
+                        Hold down the key to unmute, release to mute. Supports keyboard keys and mouse buttons. Works globally even when app is not focused.
+                    </small>
+                </div>
+                <div id="pushToTalkStatus" class="input-group">
+                    <small class="settings-muted-text">Key detection not active</small>
+                </div>
+            </fieldset>
+
+            <fieldset id="trayLifecycleGroup" class="control-group" style="display:none;">
+                <legend>Window Behavior</legend>
+                <div class="input-group settings-checkbox-row">
+                    <label for="trayLifecycleEnabled">Enable system tray:</label>
+                    <input type="checkbox" id="trayLifecycleEnabled">
+                </div>
+                <div class="input-group settings-checkbox-row">
+                    <label for="trayCloseToTray">Close button minimizes to tray:</label>
+                    <input type="checkbox" id="trayCloseToTray" disabled>
+                </div>
+                <div class="input-group settings-checkbox-row">
+                    <label for="trayMinimizeToTray">Minimize button minimizes to tray:</label>
+                    <input type="checkbox" id="trayMinimizeToTray" disabled>
+                </div>
+                <div class="input-group">
+                    <small class="settings-help-text">
+                        When enabled, the app stays in the system tray instead of closing or minimizing to the taskbar. Right-click the tray icon for options.
+                    </small>
+                </div>
+            </fieldset>
+        </div><!-- end settingsPrefsContent -->
+
+        <!-- App Updates Content -->
+        <div id="settingsUpdatesContent" style="display:none;">
+            <fieldset class="control-group app-updates-settings">
+                <legend>App Updates</legend>
+                <div class="settings-kv-row">
+                    <span>Current Version</span>
+                    <strong id="appUpdateCurrentVersion">Unknown</strong>
+                </div>
+                <div class="settings-kv-row">
+                    <span>Latest Version</span>
+                    <strong id="appUpdateLatestVersion">Unknown</strong>
+                </div>
+                <div class="settings-kv-row">
+                    <span>Last Check</span>
+                    <strong id="appUpdateLastCheck">Never</strong>
+                </div>
+                <div class="settings-kv-row">
+                    <span>Status</span>
+                    <strong id="appUpdateStatus">Not checked</strong>
+                </div>
+                <div class="input-group settings-checkbox-row">
+                    <label for="appUpdateAutoCheck">Check automatically:</label>
+                    <input type="checkbox" id="appUpdateAutoCheck" checked>
+                </div>
+                <div class="button-group app-update-actions">
+                    <button id="appUpdateCheckBtn" class="secondary" type="button">Check Now</button>
+                    <button id="appUpdateDownloadBtn" class="secondary" type="button" disabled>Download</button>
+                    <button id="appUpdateInstallBtn" class="secondary" type="button" disabled>Install</button>
+                </div>
+                <div id="appUpdateError" class="settings-warning-text" role="status"></div>
+            </fieldset>
+            <fieldset class="control-group">
+                <legend>Licenses</legend>
+                <div class="button-group">
+                    <button id="openLicenseBtn" class="secondary" type="button">Speakeasy License</button>
+                    <button id="openThirdPartyNoticesBtn" class="secondary" type="button">Third-Party Notices</button>
+                </div>
+                <div id="licenseDocumentError" class="settings-warning-text" role="status"></div>
+            </fieldset>
+        </div><!-- end settingsUpdatesContent -->
+
+        <!-- Logging Content -->
+        <div id="settingsLoggingContent" style="display:none;">
+            <fieldset class="control-group">
+                <legend>Logging</legend>
+                <div class="input-group logging-group">
+                    <label for="clientLogLevel">Client Logging Level</label>
+                    <select id="clientLogLevel">
+                        <option value="none">None</option>
+                        <option value="error">Error</option>
+                        <option value="warn">Warn</option>
+                        <option value="debug" selected>Debug</option>
+                    </select>
+                </div>
+                <div class="input-group logging-group">
+                    <label for="captureLogLevel">Enable Addon Logging</label>
+                    <select id="captureLogLevel">
+                        <option value="false" selected>Disabled</option>
+                        <option value="true">Enabled</option>
+                    </select>
+                </div>
+                <div class="input-group logging-group">
+                    <label for="webrtcLogLevel">WebRTC Logging Level</label>
+                    <select id="webrtcLogLevel">
+                        <option value="none" selected>None</option>
+                        <option value="error">Error</option>
+                        <option value="warn">Warn</option>
+                        <option value="debug">Debug</option>
+                    </select>
+                    <span id="webrtcLogLevelStatus" class="status-text"></span>
+                </div>
+                <div class="input-group logging-group">
+                    <label for="securityLogLevel">Security Logging Level</label>
+                    <select id="securityLogLevel">
+                        <option value="none">None</option>
+                        <option value="error" selected>Error</option>
+                        <option value="warn">Warn</option>
+                        <option value="debug">Debug</option>
+                    </select>
+                </div>
+                <div class="input-group logging-group">
+                    <label for="screenShareHiddenVideoDiagnostics">Screen Share Detailed Diagnostics</label>
+                    <input type="checkbox" id="screenShareHiddenVideoDiagnostics">
+                </div>
+                <div class="input-group logging-group">
+                    <label for="screenShareReceiveRenderingMode">Screen Share Receive Rendering</label>
+                    <select id="screenShareReceiveRenderingMode">
+                        <option value="video" selected>Plain Video</option>
+                        <option value="worker">Canvas Worker</option>
+                    </select>
+                    <small id="screenShareReceiveRenderingModeNotice" class="settings-help-text" hidden></small>
+                </div>
+                <div class="input-group logging-group">
+                    <small class="settings-help-text">
+                        Enables extra screen share hitch diagnostics, including detailed fps and bitrate logs.
+                    </small>
+                </div>
+                <div class="input-group logging-group">
+                    <small class="settings-help-text">
+                        Selects the only receive presentation path used for each watched share. Changing this setting reconnects every active screen watch.
+                    </small>
+                </div>
+            </fieldset>
+
+            <fieldset class="control-group">
+                <legend>Log Output Destinations</legend>
+                <div class="input-group logging-group">
+                    <label for="backendLogOutput">Backend Log Output</label>
+                    <select id="backendLogOutput">
+                        <option value="file" selected>File Only</option>
+                        <option value="terminal">Terminal Only</option>
+                        <option value="both">Both File &amp; Terminal</option>
+                    </select>
+                </div>
+                <div class="input-group logging-group">
+                    <label for="clientLogOutput">Client Log Output</label>
+                    <select id="clientLogOutput">
+                        <option value="file" selected>File Only</option>
+                        <option value="terminal">Terminal Only</option>
+                        <option value="both">Both File &amp; Terminal</option>
+                    </select>
+                </div>
+                <div class="input-group logging-group">
+                    <label for="mediasoupLogOutput">MediaSoup Log Output</label>
+                    <select id="mediasoupLogOutput">
+                        <option value="file" selected>File Only</option>
+                        <option value="terminal">Terminal Only</option>
+                        <option value="both">Both File &amp; Terminal</option>
+                    </select>
+                </div>
+                <div class="input-group logging-group">
+                    <label for="captureLogOutput">Capture Log Output</label>
+                    <select id="captureLogOutput">
+                        <option value="file" selected>File Only</option>
+                        <option value="terminal">Terminal Only</option>
+                        <option value="both">Both File &amp; Terminal</option>
+                    </select>
+                </div>
+            </fieldset>
+            <fieldset class="control-group">
+                <legend>Log Storage Location</legend>
+                <div class="input-group logging-group">
+                    <label for="logStoragePath">Log Files Directory</label>
+                    <div class="settings-input-row">
+                        <input type="text" id="logStoragePath" placeholder="Default location" readonly
+                               class="settings-input-readonly">
+                        <button id="logStoragePathBrowse" class="secondary">Browse...</button>
+                        <button id="logStoragePathReset" class="secondary">Reset</button>
+                    </div>
+                </div>
+                <div class="input-group logging-group">
+                    <small id="logStoragePathNote" class="settings-help-text">
+                        Changes require app restart to take effect.
+                    </small>
+                </div>
+            </fieldset>
+            <fieldset class="control-group">
+                <legend>Log File Sizes</legend>
+                <div class="input-group logging-group">
+                    <label for="backendLogSize">Backend Max Log Size (MB)</label>
+                    <input type="number" id="backendLogSize" value="100" min="1" max="1024">
+                </div>
+                <div class="input-group logging-group">
+                    <label for="frontendLogSize">Frontend Max Log Size (MB)</label>
+                    <input type="number" id="frontendLogSize" value="100" min="1" max="1024">
+                </div>
+                <div class="input-group logging-group">
+                    <label for="captureLogSize">Capture Max Log Size (MB)</label>
+                    <input type="number" id="captureLogSize" value="100" min="1" max="1024">
+                </div>
+                <div class="input-group logging-group">
+                    <label for="mediasoupLogSize">MediaSoup Max Log Size (MB)</label>
+                    <input type="number" id="mediasoupLogSize" value="100" min="1" max="1024">
+                </div>
+            </fieldset>
+        </div><!-- end settingsLoggingContent -->
+    </div><!-- end settings-panel-body -->
+
+</div><!-- end settingsPanel -->
+
+<!-- Sound Settings Modal -->
+<div id="soundSettingsModal" style="display:none; position:fixed; inset:0; background: var(--overlay-scrim); z-index: 10000; align-items:center; justify-content:center;">
+  <div style="background: var(--fieldset-bg); color: var(--text-color); border:1px solid var(--border-color); padding:16px; width: 520px; max-width: 95vw;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <h3 style="margin:0;">Room Sound Settings</h3>
+      <button id="btn_closeSoundModal" class="secondary small">Close</button>
+    </div>
+    <div id="soundModalContext" style="font-size:12px; color: var(--status-text-color); margin-bottom:10px;"></div>
+    <div id="soundModalBody">
+      <div id="modal_textSection" style="display:none; margin-bottom: 12px;">
+        <h4 style="margin:4px 0;">Text Channel</h4>
+        <div class="input-group"><label><input type="checkbox" id="modal_text_evt_new_message"> New message</label><input type="range" id="modal_text_vol_new_message" min="0" max="1" step="0.05" style="width:120px; margin-left:8px;"><button id="modal_text_test_new_message" class="small" style="margin-left:8px;">Test</button></div>
+        <div class="input-group"><label><input type="checkbox" id="modal_text_evt_mention"> @Mention</label><input type="range" id="modal_text_vol_mention" min="0" max="1" step="0.05" style="width:120px; margin-left:8px;"><button id="modal_text_test_mention" class="small" style="margin-left:8px;">Test</button></div>
+      </div>
+      <div id="modal_voiceSection" style="display:none;">
+        <h4 style="margin:4px 0;">Voice Room</h4>
+        <div class="input-group"><label><input type="checkbox" id="modal_voice_evt_join"> User joined</label><input type="range" id="modal_voice_vol_join" min="0" max="1" step="0.05" style="width:120px; margin-left:8px;"><button id="modal_voice_test_join" class="small" style="margin-left:8px;">Test</button></div>
+        <div class="input-group"><label><input type="checkbox" id="modal_voice_evt_leave"> User left</label><input type="range" id="modal_voice_vol_leave" min="0" max="1" step="0.05" style="width:120px; margin-left:8px;"><button id="modal_voice_test_leave" class="small" style="margin-left:8px;">Test</button></div>
+        <div class="input-group"><label><input type="checkbox" id="modal_voice_evt_screenshare"> Screen share started</label><input type="range" id="modal_voice_vol_screenshare" min="0" max="1" step="0.05" style="width:120px; margin-left:8px;"><button id="modal_voice_test_screenshare" class="small" style="margin-left:8px;">Test</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Display Name Modal -->
+<!-- Encrypted Chat Poll Creation Modal -->
+<div id="chatPollModal" style="display:none; position:fixed; inset:0; background: var(--overlay-scrim); z-index:10000; align-items:center; justify-content:center;">
+  <div style="background: var(--fieldset-bg); color: var(--text-color); border:1px solid var(--border-color); padding:16px; width: 440px; max-width: 95vw;">
+    <h3 style="margin:0 0 8px;">Create Poll</h3>
+    <div class="input-group">
+      <label for="chatPollQuestion">Question:</label>
+      <input type="text" id="chatPollQuestion" maxlength="500" placeholder="Question" />
+    </div>
+    <div class="input-group">
+      <label for="chatPollOptions">Options (one per line):</label>
+      <textarea id="chatPollOptions" maxlength="2000" rows="4" placeholder="One option per line"></textarea>
+    </div>
+    <div id="chatPollStatus" class="status-text" style="min-height:18px; margin-top:6px;"></div>
+    <div class="button-group" style="margin-top:12px;">
+      <button id="btn_createChatPoll">Create Poll</button>
+      <button id="btn_cancelChatPoll" class="secondary">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div id="editDisplayNameModal" style="display:none; position:fixed; inset:0; background: var(--overlay-scrim); z-index:10000; align-items:center; justify-content:center;">
+  <div style="background: var(--fieldset-bg); color: var(--text-color); border:1px solid var(--border-color); padding:16px; width: 440px; max-width: 95vw;">
+    <h3 style="margin:0 0 8px;">Edit Display Name</h3>
+    <div class="input-group">
+      <label for="newDisplayNameInput">Display Name:</label>
+      <input type="text" id="newDisplayNameInput" maxlength="100" />
+    </div>
+    <div id="editDisplayNameStatus" class="status-text" style="min-height:18px; margin-top:6px;"></div>
+    <div class="button-group" style="margin-top:12px;">
+      <button id="btn_saveDisplayName">Save</button>
+      <button id="btn_cancelDisplayName" class="secondary">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Two-Factor Enrollment Modal -->
+<div id="twoFactorEnrollmentModal" style="display:none; position:fixed; inset:0; background: var(--overlay-scrim); z-index:10000; align-items:center; justify-content:center;">
+  <div style="background: var(--fieldset-bg); color: var(--text-color); border:1px solid var(--border-color); padding:16px; width: 440px; max-width: 95vw; max-height: 85vh; overflow-y:auto;">
+    <h3 style="margin:0 0 8px;">Set Up Two-Factor Authentication</h3>
+
+    <div id="twoFactorEnrollPasswordStep">
+      <div class="input-group">
+        <label for="twoFactorEnrollPassword">Confirm your password:</label>
+        <input type="password" id="twoFactorEnrollPassword" required>
+      </div>
+      <div class="button-group" style="margin-top:12px;">
+        <button id="btn_twoFactorEnrollContinue" type="button">Continue</button>
+        <button id="btn_twoFactorEnrollCancel" class="secondary" type="button">Cancel</button>
+      </div>
+    </div>
+
+    <div id="twoFactorEnrollSetupStep" style="display:none;">
+      <p>Scan this QR code with your authenticator app, or enter the code manually:</p>
+      <canvas id="twoFactorEnrollQrCanvas" width="200" height="200"></canvas>
+      <div class="input-group">
+        <label for="twoFactorEnrollSecret">Manual entry code:</label>
+        <input type="text" id="twoFactorEnrollSecret" readonly>
+      </div>
+      <div class="input-group">
+        <label for="twoFactorEnrollConfirmCode">Enter the 6-digit code from your app:</label>
+        <input type="text" id="twoFactorEnrollConfirmCode" inputmode="numeric" maxlength="6" required>
+      </div>
+      <div class="button-group" style="margin-top:12px;">
+        <button id="btn_twoFactorEnrollConfirm" type="button">Confirm</button>
+        <button id="btn_twoFactorEnrollCancel2" class="secondary" type="button">Cancel</button>
+      </div>
+    </div>
+
+    <div id="twoFactorEnrollBackupCodesStep" style="display:none;">
+      <p>Save these backup codes somewhere safe. Each can be used once if you lose access to your authenticator app.</p>
+      <pre id="twoFactorEnrollBackupCodesList" style="white-space:pre-wrap;"></pre>
+      <div class="button-group" style="margin-top:12px;">
+        <button id="btn_twoFactorEnrollDone" type="button">Done</button>
+      </div>
+    </div>
+
+    <div id="twoFactorEnrollStatus" class="status-text" style="min-height:18px; margin-top:6px;"></div>
+  </div>
+</div>
+
+<!-- New Private Conversation Modal -->
+<div id="newPrivateConversationModal" style="display:none; position:fixed; inset:0; background: var(--overlay-scrim); z-index:10000; align-items:center; justify-content:center;">
+  <div style="background: var(--fieldset-bg); color: var(--text-color); border:1px solid var(--border-color); padding:16px; width: 440px; max-width: 95vw; max-height: 80vh; display:flex; flex-direction:column;">
+    <h3 style="margin:0 0 8px;">New conversation</h3>
+    <div id="newPrivateConversationStatus" class="status-text" style="min-height:18px; margin-bottom:6px;"></div>
+    <div class="input-group" id="newPrivateConversationNameRow" style="display:none;">
+      <label for="newPrivateConversationName">Group name:</label>
+      <input type="text" id="newPrivateConversationName" maxlength="100" placeholder="Required for 3+ people" />
+    </div>
+    <div style="font-size:12px; opacity:0.8; margin:6px 0;">Pending invitations:</div>
+    <div id="newPrivateConversationInviteList" style="overflow-y:auto; max-height:20vh; border:1px solid var(--border-color);"></div>
+    <div style="font-size:12px; opacity:0.8; margin:6px 0;">Select people to message:</div>
+    <div id="newPrivateConversationUserList" style="overflow-y:auto; flex:1; min-height:120px; max-height:40vh; border:1px solid var(--border-color);"></div>
+    <div class="button-group" style="margin-top:12px;">
+      <button id="btn_createPrivateConversation">Create</button>
+      <button id="btn_cancelPrivateConversation" class="secondary">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Manage Private Conversation Modal -->
+<div id="managePrivateConversationModal" style="display:none; position:fixed; inset:0; background: var(--overlay-scrim); z-index:10000; align-items:center; justify-content:center;">
+  <div style="background: var(--fieldset-bg); color: var(--text-color); border:1px solid var(--border-color); padding:16px; width: 440px; max-width: 95vw; max-height: 80vh; display:flex; flex-direction:column;">
+    <h3 style="margin:0 0 8px;">Conversation members</h3>
+    <div id="managePrivateConversationStatus" class="status-text" style="min-height:18px; margin-bottom:6px;"></div>
+    <div id="managePrivateConversationPurgePrompt" style="display:none; border:1px solid var(--error-color, #e06666); padding:8px; margin:0 0 8px;">
+      <div style="font-size:12px; margin-bottom:8px;">Leaving would purge this conversation because there is no viable MLS committer.</div>
+      <button id="btn_confirmPrivateRoomPurge" class="danger small">Purge conversation</button>
+    </div>
+    <div id="managePrivateConversationAddSection" style="display:none; margin:0 0 8px;">
+      <div style="display:flex; gap:6px;">
+        <input type="text" id="privateConversationAddSearch" maxlength="100" placeholder="Find a person to add" style="flex:1;" />
+        <button id="btn_searchPrivateConversationAddCandidates" class="secondary small">Search</button>
+      </div>
+      <div id="privateConversationAddCandidateList" style="display:none; margin-top:6px; border:1px solid var(--border-color); max-height:120px; overflow-y:auto;"></div>
+    </div>
+    <div id="managePrivateConversationMemberList" style="overflow-y:auto; flex:1; min-height:120px; max-height:40vh; border:1px solid var(--border-color);"></div>
+    <div class="button-group" style="margin-top:12px;">
+      <button id="btn_leavePrivateConversation" class="danger">Leave</button>
+      <button id="btn_closeManagePrivateConversation" class="secondary">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Screen Share Modal -->
+<div id="screenShareModal" style="display:none;">
+  <div class="screenshare-modal-content">
+    <div class="screenshare-modal-header">
+      <h3 style="margin:0;">Share Screen</h3>
+      <button id="btn_closeScreenShareModal" class="secondary small">&times;</button>
+    </div>
+    <div class="screenshare-modal-tabs">
+      <button class="screenshare-tab-btn active" data-tab="windows">Windows</button>
+      <button class="screenshare-tab-btn" data-tab="monitors">Monitors</button>
+      <button class="screenshare-tab-btn" data-tab="encoder">Encoder</button>
+    </div>
+    <div class="screenshare-modal-body">
+      <!-- Windows Tab -->
+      <div id="windowsTab" class="screenshare-tab-content active">
+        <button id="btn_refreshWindows" class="secondary small">Refresh</button>
+        <div id="windowsList" class="source-list">
+          <div class="source-loading">Loading windows...</div>
+        </div>
+      </div>
+      <!-- Monitors Tab -->
+      <div id="monitorsTab" class="screenshare-tab-content">
+        <button id="btn_refreshMonitors" class="secondary small">Refresh</button>
+        <div id="monitorsList" class="source-list">
+          <div class="source-loading">Loading monitors...</div>
+        </div>
+        <div id="monitorAudioOptions" class="monitor-audio-options">
+          <div class="monitor-audio-row">
+            <label for="modalCaptureAudioMode" title="Select how capture audio is sourced">Capture Audio:</label>
+            <select id="modalCaptureAudioMode" style="width: 160px;">
+              <option value="auto">Auto</option>
+              <option value="system" selected>System Audio</option>
+              <option value="process">Process Audio</option>
+              <option value="none">No Audio</option>
+            </select>
+          </div>
+          <div id="monitorProcessSelector" class="monitor-process-selector" style="display:none;">
+            <label>Select audio process(es):</label>
+            <div id="monitorProcessList" class="monitor-process-list"></div>
+          </div>
+        </div>
+      </div>
+      <!-- Encoder Tab -->
+      <div id="encoderTab" class="screenshare-tab-content">
+        <h4 style="margin-top: 0;">Screen Share Send Settings</h4>
+        <div class="encoder-settings-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 10px;">
+          <div class="encoder-setting">
+            <label for="screenShareEncodingMode">Mode:</label>
+            <select id="screenShareEncodingMode" style="width: 160px;">
+              <option value="preset">Preset</option>
+              <option value="overrides">Overrides</option>
+            </select>
+          </div>
+          <div class="encoder-setting" id="screenSharePresetRow">
+            <label for="screenShareEncodingPreset">Base Preset:</label>
+            <select id="screenShareEncodingPreset" style="width: 160px;">
+              <option value="low">Low (480p @ 15fps)</option>
+              <option value="medium">Med (720p @ 30fps)</option>
+              <option value="high" selected>High (1080p @ 120fps)</option>
+              <option value="max" disabled>Max (4K @ 120fps)</option>
+              <option value="max-alt">Max Alt (4K @ 120fps)</option>
+            </select>
+          </div>
+          <div class="encoder-setting">
+            <label for="screenShareEncodingResolution">Resolution:</label>
+            <select id="screenShareEncodingResolution" style="width: 180px;">
+              <option value="preset" selected>Preset Default</option>
+              <option value="source">Source</option>
+              <option value="480p">480p</option>
+              <option value="720p">720p</option>
+              <option value="1080p">1080p</option>
+              <option value="1440p">1440p</option>
+              <option value="2160p">4K</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+          <div class="encoder-setting">
+            <label for="screenShareEncodingFps">FPS:</label>
+            <select id="screenShareEncodingFps" style="width: 180px;">
+              <option value="preset" selected>Preset Default</option>
+              <option value="15">15 fps</option>
+              <option value="30">30 fps</option>
+              <option value="60">60 fps</option>
+              <option value="90">90 fps</option>
+              <option value="120">120 fps</option>
+              <option value="144">144 fps</option>
+              <option value="165">165 fps</option>
+              <option value="240">240 fps</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+        </div>
+        <div class="setting-default" style="margin-bottom: 10px;">
+          Choose a preset for the base profile. Picking a custom resolution or FPS switches to overrides automatically.
+        </div>
+        <div id="screenSharePresetSummary" class="setting-default" style="margin-bottom: 4px;">
+          Preset Med: 720p30 target 3000 kbps (max 5000 kbps)
+        </div>
+        <div id="screenSharePolicyStatus" class="setting-default" style="margin-bottom: 10px;"></div>
+        <h4 id="screenShareAdvancedHeading" style="margin-top: 0;">Encoder Overrides</h4>
+        <div id="screenShareAdvancedSettings" class="encoder-settings-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px;">
+          <div class="encoder-setting">
+            <label for="modalEncoderWidth" title="Optional output width for native downscaling">Target Width:</label>
+            <input type="number" id="modalEncoderWidth" min="2" max="7680" placeholder="source" style="width: 80px;">
+            <span class="setting-default">(default: source)</span>
+          </div>
+          <div class="encoder-setting">
+            <label for="modalEncoderHeight" title="Optional output height for native downscaling">Target Height:</label>
+            <input type="number" id="modalEncoderHeight" min="2" max="4320" placeholder="source" style="width: 80px;">
+            <span class="setting-default">(default: source)</span>
+          </div>
+          <div class="encoder-setting">
+            <label for="modalEncoderFps" title="Frames per second">FPS:</label>
+            <input type="number" id="modalEncoderFps" min="1" max="240" placeholder="120" style="width: 80px;">
+            <span class="setting-default">(default: 120)</span>
+          </div>
+          <div class="encoder-setting">
+            <label for="modalEncoderBitrate" title="Average bitrate in Mbps">Bitrate (Mbps):</label>
+            <input type="number" id="modalEncoderBitrate" min="1" max="300" step="0.1" placeholder="50" style="width: 80px;">
+            <span class="setting-default">(default: 50)</span>
+          </div>
+          <div class="encoder-setting">
+            <label for="modalEncoderGopSize" title="Group of Pictures size">GOP Size:</label>
+            <input type="number" id="modalEncoderGopSize" min="1" max="600" placeholder="120" style="width: 80px;">
+            <span class="setting-default">(default: 120)</span>
+          </div>
+          <div class="encoder-setting">
+            <label for="modalEncoderMinBitrate" title="Minimum bitrate in Mbps">Min Bitrate (Mbps):</label>
+            <input type="number" id="modalEncoderMinBitrate" min="1" max="300" step="0.1" placeholder="10" style="width: 80px;">
+            <span class="setting-default">(default: 10)</span>
+          </div>
+          <div class="encoder-setting">
+            <label for="modalEncoderMaxBitrate" title="Maximum bitrate in Mbps">Max Bitrate (Mbps):</label>
+            <input type="number" id="modalEncoderMaxBitrate" min="1" max="300" step="0.1" placeholder="100" style="width: 80px;">
+            <span class="setting-default">(default: 100)</span>
+          </div>
+          <div class="encoder-setting">
+            <label><input type="checkbox" id="modalEncoderCABAC" checked> Enable CABAC</label>
+          </div>
+          <div class="encoder-setting">
+            <label><input type="checkbox" id="modalEncoderLowLatency" checked> Low Latency Mode</label>
+          </div>
+          <div class="encoder-setting">
+            <label for="modalEncoderRateControlMode" title="Hardware encoder rate control mode">Rate Control:</label>
+            <select id="modalEncoderRateControlMode" style="width: 170px;">
+              <option value="">Encoder Default</option>
+              <option value="0">CBR</option>
+              <option value="1">Peak-Constrained VBR</option>
+              <option value="2">Unconstrained VBR</option>
+              <option value="4">Low-Delay VBR</option>
+            </select>
+          </div>
+        </div>
+        <div style="margin-top: 10px;">
+          <button id="modalResetEncoderSettings" class="secondary small">Reset to Preset Defaults</button>
+          <small style="margin-left: 10px; color: var(--status-text-color);">Settings apply to next capture session</small>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Context Menu Container -->
+<div id="contextMenu" class="context-menu"></div>
+
+
+<!-- Incoming Call Overlay -->
+<div id="incomingCallOverlay" class="incoming-call-overlay" style="display:none;">
+    <div class="incoming-call-card">
+        <div class="incoming-call-avatar" id="incomingCallAvatar"></div>
+        <div class="incoming-call-name" id="incomingCallName"></div>
+        <div id="incomingCallStatus" class="incoming-call-status">Incoming voice call...</div>
+        <div class="incoming-call-actions">
+            <button id="acceptCallBtn" class="call-btn accept"><i class="fas fa-phone"></i> Accept</button>
+            <button id="declineCallBtn" class="call-btn decline"><i class="fas fa-phone-slash"></i> Decline</button>
+        </div>
+    </div>
+</div>
+
+	<!-- Application Initialization -->
+	<script type="module" src="js/client-v2/index.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,74 @@
+# Speakeasy Source-Available License, Version 1.0
+
+Copyright (c) 2024-2026 Speakeasy.im. All rights reserved.
+
+This license is not an open source license. It lets you read, audit, build, change and run the Licensed Work under the limits below. Every right not expressly granted here is reserved.
+
+## 1. Definitions
+
+- **"Licensor"**: Speakeasy.im.
+- **"Licensed Work"**: Speakeasy.im, including its client, server and installers, in source code and binary form, any version, together with documentation provided with it. Third-party components included in the Licensed Work remain under their own licenses, listed in the third-party notices.
+- **"You"**: the person or legal entity exercising rights under this license. If you accept this license on behalf of an organization, "You" means that organization.
+- **"Organization"**: You together with every person or entity that controls You, is controlled by You, or is under common control with You ("control" meaning more than 50% ownership or the power to direct management), and every person acting on Your behalf or in concert with You to operate the Licensed Work for the same community, group, company, project or audience.
+- **"Production Instance"**: any running copy of the server part of the Licensed Work that is used for real communication by anyone other than its developers and testers, or that is reachable by people who are not developers or testers of that instance.
+- **"Non-Production Instance"**: a running copy used only to develop, test, stage, evaluate or troubleshoot the Licensed Work, that has no more than 10 user accounts, and that is not used for real communication by a community, customers or the public.
+- **"Active User"**: a distinct person who signs in to, connects to, or exchanges messages or media through a Production Instance during any rolling 30-day period. One person with several accounts or devices counts once if You can reasonably tell they are the same person; otherwise each account counts.
+
+## 2. License grant
+
+Subject to the limits and conditions in this license, the Licensor grants You a worldwide, non-exclusive, non-transferable, non-sublicensable, royalty-free license to:
+
+1. view, read, audit and study the source code of the Licensed Work;
+2. build, compile and modify the Licensed Work, for Your own use only;
+3. run any number of Non-Production Instances;
+4. run Production Instances, provided Your Organization stays within the Usage Limit in section 3; and
+5. install and use the unmodified official client applications published by the Licensor to connect to any Speakeasy server. This right needs no Usage Limit and applies to everyone.
+
+## 3. Usage Limit
+
+1. **Cap.** Across all Production Instances operated by or for Your Organization, combined, there may be no more than **50 Active Users** at any time.
+2. **No splitting.** You may not divide, shard, replicate, rotate or otherwise distribute one community, group, company, project or audience across several Production Instances, accounts, operators or Organizations so that each stays under the cap. All Production Instances that serve the same or an overlapping community, group, company, project or audience are counted together, whoever operates them.
+3. **Non-Production Instances.** Non-Production Instances do not count toward the cap. An instance that stops meeting the definition of a Non-Production Instance becomes a Production Instance.
+4. **More users.** Use above the cap needs a separate commercial license from the Licensor. Contact: enterprise@speakeasy.im.
+5. **Grace period.** If You exceed the cap, You have 30 days from the day You first exceed it to either bring Your use back within the cap or obtain a commercial license.
+
+## 4. Restrictions
+
+You may not, and may not allow anyone else to:
+
+1. distribute, publish, share, upload, sell, rent, lease, lend, sublicense or otherwise make available the Licensed Work or any modified version of it, in source or binary form, in whole or in part, to anyone outside Your Organization;
+2. repackage, rebrand or bundle the Licensed Work, or any part of it, into another product or distribution;
+3. offer the Licensed Work, or any modified version, to third parties as a hosted, managed or rented service, or operate Production Instances for third parties in exchange for any payment or other consideration;
+4. remove, alter or obscure any license notice, copyright notice or attribution; or
+5. disable, bypass or interfere with any feature of the Licensed Work that counts users or reports use against the Usage Limit.
+
+Section 4.1 does not stop a Production or Non-Production Instance from serving the browser-based client included in the Licensed Work to the people who use that instance, as part of the instance's normal operation.
+
+Sharing modified code or patches with the Licensor is permitted. You do not need to send the Licensor anything, and the Licensor does not accept contributions under this license.
+
+## 5. Ownership
+
+The Licensor owns the Licensed Work. You own your own changes, but You may use them only with the Licensed Work under this license, and the restrictions in section 4 apply to any modified version.
+
+## 6. Trademarks
+
+This license does not grant any right to use the Licensor's names, logos or trademarks, including "Speakeasy" and "Speakeasy.im", except to accurately describe that You are using the Licensed Work.
+
+## 7. Termination
+
+If You break any term of this license, Your rights end automatically. If it is Your first breach and You fix it within 30 days of learning about it, Your rights are restored. When Your rights end, You must stop using the Licensed Work and delete all copies in Your Organization's possession, except where law requires You to keep them.
+
+## 8. No warranty
+
+THE LICENSED WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING WITHOUT LIMITATION WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT.
+
+## 9. Limitation of liability
+
+TO THE FULLEST EXTENT PERMITTED BY LAW, THE LICENSOR WILL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL OR EXEMPLARY DAMAGES, OR ANY LOSS OF DATA, PROFITS OR GOODWILL, ARISING OUT OF OR RELATING TO THIS LICENSE OR THE LICENSED WORK, HOWEVER CAUSED, EVEN IF ADVISED OF THEIR POSSIBILITY.
+
+## 10. General
+
+1. **Other licenses.** The Licensor may offer the Licensed Work under other terms, including commercial licenses. Those terms do not change this license.
+2. **Versions.** Each version of the Licensed Work is licensed under the license text that accompanies it.
+3. **Severability.** If a provision is unenforceable, it is limited to the minimum extent necessary and the rest of the license stays in effect.
+4. **Entire agreement.** This license is the entire agreement about the Licensed Work between You and the Licensor, unless You have a separate signed agreement.

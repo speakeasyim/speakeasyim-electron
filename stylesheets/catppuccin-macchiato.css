@@ -1,0 +1,138 @@
+/* catppuccin-macchiato.css */
+/* Catppuccin Macchiato theme variable overrides */
+/* Palette: https://catppuccin.com/palette */
+:root {
+    --bg-color: #24273a;           /* Base */
+    --bg-primary: #24273a;
+    --bg-secondary: #1e2030;
+    --bg-tertiary: #363a4f;
+    --text-color: #cad3f5;         /* Text */
+    --primary-color: #8aadf4;      /* Blue */
+    --primary-hover: #91d7e3;      /* Sky */
+    --secondary-color: #8087a2;    /* Overlay1 */
+    --secondary-hover: #939ab7;    /* Overlay2 */
+    --border-color: #494d64;       /* Surface1 */
+    --input-bg: #1e2030;           /* Mantle */
+    --input-border: #363a4f;       /* Surface0 */
+    --fieldset-bg: #1e2030;        /* Mantle */
+    --tab-bg: #363a4f;             /* Surface0 */
+    --tab-text: #b8c0e0;           /* Subtext1 */
+    --tab-hover-bg: #494d64;       /* Surface1 */
+    --tab-active-bg: #24273a;      /* Base */
+    --tab-active-text: #cad3f5;    /* Text */
+    --tab-active-border: #b7bdf8;  /* Lavender */
+    --status-text-color: #a5adcb;  /* Subtext0 */
+    --video-bg: #181926;           /* Crust */
+    --video-header-bg: rgba(30, 32, 48, 0.82);
+    --video-header-text: #cad3f5;
+    --close-button-bg: rgba(237, 135, 150, 0.78);
+    --close-button-hover: rgba(237, 135, 150, 0.96);
+    --resizer-bg: rgba(138, 173, 244, 0.45);
+    --resizer-hover: rgba(183, 189, 248, 0.72);
+    --accent-color: #8aadf4;
+    --accent-gradient-start: #8aadf4;
+    --accent-gradient-mid: #91d7e3;
+    --accent-gradient-end: #b7bdf8;
+    --accent-gradient: linear-gradient(135deg, var(--accent-gradient-start), var(--accent-gradient-mid) 54%, var(--accent-gradient-end));
+    --text-muted: #a5adcb;
+    --text-on-primary: #181926;
+    --status-online: #a6da95;
+    --status-connecting: #eed49f;
+    --status-offline: #6e738d;
+    --status-busy: #ed8796;
+    --error-color: #ed8796;
+    --success-color: #a6da95;
+    --warning-color: #eed49f;
+    --error-hover-color: color-mix(in srgb, var(--error-color) 84%, black 16%);
+    --selection-color: color-mix(in srgb, var(--primary-color) 28%, transparent);
+    --overlay-scrim: color-mix(in srgb, var(--video-bg) 74%, transparent);
+    --accent-weak-bg: color-mix(in srgb, var(--accent-color) 20%, var(--bg-secondary));
+    --success-weak-bg: color-mix(in srgb, var(--success-color) 18%, transparent);
+    --warning-weak-bg: color-mix(in srgb, var(--warning-color) 18%, transparent);
+    --error-weak-bg: color-mix(in srgb, var(--error-color) 18%, transparent);
+    --code-bg: color-mix(in srgb, var(--bg-tertiary) 78%, transparent);
+    --shell-bg:
+        radial-gradient(circle at top left, color-mix(in srgb, var(--accent-gradient-start) 24%, transparent) 0%, transparent 38%),
+        radial-gradient(circle at top right, color-mix(in srgb, var(--accent-gradient-end) 21%, transparent) 0%, transparent 34%),
+        radial-gradient(circle at bottom left, color-mix(in srgb, #8bd5ca 16%, transparent) 0%, transparent 30%),
+        linear-gradient(180deg, color-mix(in srgb, var(--bg-primary) 94%, var(--accent-gradient-start) 6%), var(--bg-primary));
+    --header-bg:
+        linear-gradient(90deg, color-mix(in srgb, var(--bg-secondary) 74%, var(--accent-gradient-start) 26%), color-mix(in srgb, var(--bg-secondary) 78%, var(--accent-gradient-mid) 22%), color-mix(in srgb, var(--bg-secondary) 80%, var(--accent-gradient-end) 20%));
+    --sidebar-panel-bg:
+        linear-gradient(180deg, color-mix(in srgb, var(--bg-secondary) 88%, var(--accent-gradient-start) 12%), color-mix(in srgb, var(--bg-secondary) 86%, var(--accent-gradient-mid) 14%), color-mix(in srgb, var(--bg-secondary) 88%, var(--accent-gradient-end) 12%));
+    --chat-panel-bg:
+        linear-gradient(180deg, color-mix(in srgb, var(--bg-secondary) 92%, var(--accent-gradient-start) 8%), color-mix(in srgb, var(--bg-primary) 88%, var(--accent-gradient-end) 12%));
+    --messages-bg:
+        radial-gradient(circle at top right, color-mix(in srgb, var(--accent-gradient-start) 16%, transparent) 0%, transparent 34%),
+        radial-gradient(circle at center left, color-mix(in srgb, var(--accent-gradient-mid) 12%, transparent) 0%, transparent 30%),
+        radial-gradient(circle at bottom left, color-mix(in srgb, var(--accent-gradient-end) 13%, transparent) 0%, transparent 28%),
+        linear-gradient(180deg, color-mix(in srgb, var(--bg-primary) 94%, var(--accent-gradient-start) 6%), var(--bg-primary));
+    --own-message-bg: color-mix(in srgb, var(--primary-color) 14%, var(--bg-secondary));
+    --own-message-gradient:
+        linear-gradient(135deg, color-mix(in srgb, var(--accent-gradient-start) 30%, var(--bg-secondary)), color-mix(in srgb, var(--accent-gradient-mid) 24%, var(--bg-secondary)), color-mix(in srgb, var(--accent-gradient-end) 28%, var(--bg-secondary)));
+    --own-message-border: color-mix(in srgb, var(--accent-gradient-end) 58%, var(--border-color));
+    --own-message-shadow: 0 12px 28px color-mix(in srgb, var(--accent-gradient-start) 24%, transparent);
+    --highlight-color: #eed49f;
+    --mention-color: #8aadf4;
+    --mention-self-color: #8bd5ca;
+}
+
+.modal__content,
+.modal__btn,
+.modal__title {
+    color: var(--text-color) !important;
+}
+
+input,
+select,
+textarea,
+option {
+    color: var(--text-color);
+    background-color: var(--input-bg);
+}
+
+.settings-audio-testing-buttons button {
+    background-color: var(--tab-bg) !important;
+    border-color: var(--tab-bg) !important;
+    color: var(--text-color) !important;
+}
+
+.settings-audio-testing-buttons button:hover {
+    background-color: var(--tab-hover-bg) !important;
+    border-color: var(--tab-hover-bg) !important;
+}
+
+.modal {
+    background-color: rgba(24, 25, 38, 0.82);
+}
+
+.modal-content {
+    background-color: var(--fieldset-bg);
+    color: var(--text-color);
+}
+
+.message-text code {
+    background: var(--code-bg) !important;
+}
+
+.message-text pre {
+    background: color-mix(in srgb, var(--video-bg) 82%, transparent) !important;
+}
+
+.message-text table th {
+    background: var(--tab-bg) !important;
+}
+
+.dm-header h3,
+.dm-header h4 {
+    color: var(--tab-active-border);
+    letter-spacing: 1px;
+}
+
+::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--accent-gradient-end) 40%, var(--border-color));
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--accent-gradient-start) 44%, var(--secondary-color));
+}

@@ -1,0 +1,23 @@
+{
+  "name": "qrcode-bundle",
+  "version": "0.0.1",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "build": "webpack --config webpack.config.js",
+    "upgrade:check": "npx npm-check-updates@latest",
+    "upgrade:apply": "npx npm-check-updates@latest -u && npx rimraf node_modules package-lock.json && npm install"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": "24.22.3"
+  },
+  "devDependencies": {
+    "qrcode": "1.5.4",
+    "rimraf": "^6.0.1",
+    "webpack": "^5.101.3",
+    "webpack-cli": "^6.0.1"
+  }
+}

@@ -1,0 +1,63 @@
+/* Image Preview Styles */
+
+.image-preview-container {
+    position: relative;
+    margin: 10px 0;
+    padding: 10px;
+    border: 2px dashed var(--border-color);
+    border-radius: 8px;
+    background: var(--bg-secondary);
+    text-align: center;
+}
+
+.image-preview-container img {
+    max-width: 200px;
+    max-height: 150px;
+    border-radius: 4px;
+    display: block;
+    margin: 0 auto 10px auto;
+}
+
+.image-preview-info {
+    font-size: 12px;
+    color: var(--status-text-color);
+    margin-bottom: 10px;
+}
+
+.image-preview-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+}
+
+.image-preview-send {
+    padding: 6px 12px;
+    background: var(--primary-color);
+    color: var(--text-on-primary);
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.image-preview-send:hover {
+    background: var(--primary-hover);
+}
+
+.image-preview-cancel {
+    padding: 6px 12px;
+    background: var(--secondary-color);
+    color: var(--text-on-primary);
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.image-preview-cancel:hover {
+    background: var(--secondary-hover);
+}
+
+.image-preview-send:disabled,
+.image-preview-cancel:disabled {
+    cursor: default;
+    opacity: 0.55;
+}

@@ -1,0 +1,43 @@
+{
+  "name": "mediasoup-sender",
+  "version": "1.0.0",
+  "description": "Native MediaSoup screen share sender using libmediasoupclient",
+  "license": "SEE LICENSE IN LICENSE",
+  "main": "build/Release/mediasoup_sender.node",
+  "private": true,
+  "scripts": {
+    "install": "echo Skipping auto-compile - run npm run build manually",
+    "build": "node scripts/build-platform.js",
+    "build:win32": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1",
+    "build:linux": "node scripts/run-linux-dependency-operation.js build",
+    "setup-deps:linux": "node scripts/setup-linux-deps.js",
+    "import-deps:linux": "node scripts/import-linux-deps.js",
+    "recover-deps:linux": "node scripts/recover-linux-deps.js",
+    "validate:linux-deps": "node scripts/run-linux-dependency-operation.js deps",
+    "validate:linux-runtime": "node scripts/run-linux-dependency-operation.js runtime",
+    "rebuild": "npm run build:win32",
+    "clean": "cmake-js clean --cmake-path=\"C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe\"",
+    "build:debug": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Configuration Debug",
+    "configure": "cmake-js configure --runtime=electron --runtime-version=43.8.13 --cmake-path=\"C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe\"",
+    "setup-deps": "node scripts/setup-deps.js"
+  },
+  "dependencies": {
+    "cmake-js": "^7.4.0",
+    "node-addon-api": "^8.0.0"
+  },
+  "cmake-js": {
+    "runtime": "electron",
+    "runtimeVersion": "43.8.13",
+    "arch": "x64"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "os": [
+    "win32",
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "name": "speakeasy-linux-ptt",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Linux evdev push-to-talk addon for Speakeasy",
+  "license": "SEE LICENSE IN LICENSE",
+  "main": "build/Release/linux_ptt_addon.node",
+  "scripts": {
+    "install": "echo Skipping auto-compile - run npm run build manually",
+    "build": "node-gyp rebuild",
+    "clean": "node-gyp clean"
+  },
+  "dependencies": {
+    "node-addon-api": "^8.0.0"
+  },
+  "devDependencies": {
+    "node-gyp": "^13.0.0"
+  },
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ]
+}

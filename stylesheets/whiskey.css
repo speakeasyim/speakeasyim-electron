@@ -1,0 +1,93 @@
+/* dark.css */
+/* Dark theme variable overrides - Speakeasy Edition */
+:root {
+    --bg-color: #000000; /* Lighter wood brown for main background */
+    --text-color: #f5eeda; /* Warm, parchment-like off-white */
+    --primary-color: #e0a458; /* Muted amber/gold from the lighting */
+    --primary-hover: #c78d43; /* Slightly darker amber for hover */
+    --secondary-color: #8a5a3c; /* Rich leather brown */
+    --secondary-hover: #734b32; /* Darker leather brown for hover */
+    --border-color: #4d3a2d; /* Wood-tone border */
+    --input-bg: #1a120c; /* Deeper, dark wood for inputs */
+    --input-border: #4d3a2d; /* Matching wood border */
+    --fieldset-bg: #1a120c; /* Deeper, dark wood for fieldsets */
+    --tab-bg: #3d2c21; /* Lighter wood/leather for inactive tabs */
+    --tab-text: #d1c4b0; /* A less-bright parchment for inactive tabs */
+    --tab-hover-bg: #523d2e; /* Highlight for tab hover */
+    --tab-active-bg: #2a1d14; /* Active tab blends with the main background */
+    --tab-active-text: #e0a458; /* Active tab text uses primary color */
+    --tab-active-border: #e0a458; /* Active tab border uses primary color */
+    --status-text-color: #a38e7d; /* Muted, aged paper color for status */
+    --video-bg: #000;
+    --video-header-bg: rgba(42, 29, 20, 0.7); /* Translucent dark brown */
+    --video-header-text: #f5eeda;
+    --close-button-bg: rgba(152, 44, 44, 0.7); /* Deep wine red for close button */
+    --close-button-hover: rgba(185, 61, 61, 0.9); /* Brighter wine red on hover */
+    --resizer-bg: rgba(224, 164, 88, 0.5); /* Translucent amber for resizer */
+    --resizer-hover: rgba(224, 164, 88, 0.8); /* More opaque amber on hover */
+    /* Semantic colors */
+    --text-on-primary: #1a120c;
+    --status-online: #4caf50;
+    --status-connecting: #ff9800;
+    --status-offline: #6d5d51;
+    --status-busy: #e74c3c;
+    --error-color: #e74c3c;
+    --success-color: #4caf50;
+    --own-message-bg: rgba(224, 164, 88, 0.10);
+    /* Highlight & mention colors */
+    --highlight-color: #e0a458;
+    --mention-color: #e0a458;
+    --mention-self-color: #ffd54f;
+}
+
+/* Modal text overrides for dark mode */
+.modal__content,
+.modal__btn,
+.modal__title {
+    color: var(--text-color) !important;
+}
+
+/* Form element text override for dark mode */
+input,
+select,
+textarea,
+option {
+    color: var(--text-color);
+    background-color: var(--input-bg);
+}
+
+/* Dark mode audio testing buttons: leather brown */
+.settings-audio-testing-buttons button {
+    background-color: var(--secondary-color) !important;
+    border-color: var(--secondary-color) !important;
+    color: var(--text-color) !important;
+}
+
+.settings-audio-testing-buttons button:hover {
+    background-color: var(--secondary-hover) !important;
+    border-color: var(--secondary-hover) !important;
+} 
+
+.modal {
+    background-color: rgba(0, 0, 0, 0.85);
+}
+
+.modal-content {
+    background-color: var(--fieldset-bg);
+    color: var(--text-color);
+    border: 1px solid var(--border-color);
+}
+
+/* Whiskey theme: code blocks & markdown */
+.message-text code {
+    background: rgba(255, 255, 255, 0.08) !important;
+}
+
+.message-text pre {
+    background: rgba(26, 18, 12, 0.6) !important;
+    border-color: var(--border-color) !important;
+}
+
+.message-text table th {
+    background: var(--tab-bg) !important;
+}

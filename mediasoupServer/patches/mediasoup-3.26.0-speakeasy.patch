@@ -1,0 +1,1972 @@
+diff --git a/worker/include/RTC/RTP/ProbationGenerator.hpp b/worker/include/RTC/RTP/ProbationGenerator.hpp
+--- a/worker/include/RTC/RTP/ProbationGenerator.hpp
++++ b/worker/include/RTC/RTP/ProbationGenerator.hpp
+@@ -27,6 +27,10 @@ namespace RTC
+ 
+ 		private:
+ 			// Allocated by this.
++			static constexpr size_t ProbationPacketExtensionsBufferLength{ 200 };
++			alignas(4) uint8_t probationPacketBuffer[ProbationPacketMaxLength];
++			alignas(4) uint8_t
++			  probationPacketExtensionsBuffer[ProbationPacketExtensionsBufferLength];
+ 			std::unique_ptr<RTP::Packet> probationPacket;
+ 			// Others.
+ 			// The length of the probation RTP packet without payload or padding.
+diff --git a/worker/src/RTC/RTP/ProbationGenerator.cpp b/worker/src/RTC/RTP/ProbationGenerator.cpp
+--- a/worker/src/RTC/RTP/ProbationGenerator.cpp
++++ b/worker/src/RTC/RTP/ProbationGenerator.cpp
+@@ -12,12 +12,6 @@ namespace RTC
+ {
+ 	namespace RTP
+ 	{
+-		/* Static. */
+-
+-		static thread_local uint8_t ProbationPacketBuffer[ProbationGenerator::ProbationPacketMaxLength];
+-		static constexpr size_t ProbationPacketExtensionsBufferLength{ 200 };
+-		alignas(4) static thread_local uint8_t
+-		  ProbationPacketExtensionsBuffer[ProbationPacketExtensionsBufferLength];
+ 		// 8 bytes, same as RTC::Consts::MidRtpExtensionMaxLength.
+ 		static const std::string MidValue{ "probator" };
+ 
+@@ -27,19 +21,13 @@ namespace RTC
+ 		{
+ 			MS_TRACE();
+ 
+-			// Trick to only fill the padding with zeroes once.
+-			static thread_local bool mustInitializePayload{ true };
+-
+-			if (mustInitializePayload)
+-			{
+-				std::memset(ProbationPacketBuffer, 0x00, sizeof(ProbationPacketBuffer));
+-
+-				mustInitializePayload = false;
+-			}
++			std::memset(this->probationPacketBuffer, 0x00, sizeof(this->probationPacketBuffer));
++			std::memset(
++			  this->probationPacketExtensionsBuffer, 0x00, sizeof(this->probationPacketExtensionsBuffer));
+ 
+ 			// Create the probation RTP packet.
+ 			this->probationPacket.reset(
+-			  RTP::Packet::Factory(ProbationPacketBuffer, sizeof(ProbationPacketBuffer)));
++			  RTP::Packet::Factory(this->probationPacketBuffer, sizeof(this->probationPacketBuffer)));
+ 
+ 			// Sex fixed codec payload type.
+ 			this->probationPacket->SetPayloadType(ProbationGenerator::PayloadType);
+@@ -56,7 +44,7 @@ namespace RTC
+ 			// Add BWE related RTP header extensions.
+ 			std::vector<RTP::Packet::Extension> extensions;
+ 			uint8_t extenLen;
+-			uint8_t* bufferPtr{ ProbationPacketExtensionsBuffer };
++			uint8_t* bufferPtr{ this->probationPacketExtensionsBuffer };
+ 
+ 			// Add urn:ietf:params:rtp-hdrext:sdes:mid.
+ 			{
+@@ -103,7 +91,10 @@ namespace RTC
+ 			}
+ 
+ 			// Set the extensions into the packet using One-Byte format.
+-			this->probationPacket->SetExtensions(RTP::Packet::ExtensionsType::OneByte, extensions);
++			const bool extensionsSet =
++			  this->probationPacket->SetExtensions(RTP::Packet::ExtensionsType::OneByte, extensions);
++
++			MS_ASSERT(extensionsSet, "no room in the probation packet buffer for the header extensions");
+ 
+ 			this->probationPacketMinLength = this->probationPacket->GetLength();
+ 		}
+diff --git a/worker/test/src/RTC/RTP/TestProbationGenerator.cpp b/worker/test/src/RTC/RTP/TestProbationGenerator.cpp
+--- a/worker/test/src/RTC/RTP/TestProbationGenerator.cpp
++++ b/worker/test/src/RTC/RTP/TestProbationGenerator.cpp
+@@ -2,5 +2,6 @@
+ #include "RTC/RTP/ProbationGenerator.hpp"
+ #include <catch2/catch_test_macros.hpp>
++#include <vector>
+ 
+ SCENARIO("RTP ProbationGenerator", "[rtp][probation-generator]")
+ {
+@@ -33,4 +34,59 @@ SCENARIO("RTP ProbationGenerator", "[rtp][probation-generator]")
+ 		REQUIRE(packet->GetLength() == probationGenerator.GetProbationPacketMinLength());
+ 		REQUIRE(packet->IsPaddedTo4Bytes());
+ 	}
++
++	SECTION("ProbationGenerator instances own independent packets and extensions")
++	{
++		RTC::RTP::ProbationGenerator firstGenerator;
++		auto* firstPacket = firstGenerator.GetNextPacket(1000);
++
++		REQUIRE(firstPacket->UpdateAbsSendTime(1234));
++		REQUIRE(firstPacket->UpdateTransportWideCc01(4321));
++
++		const auto firstSequence  = firstPacket->GetSequenceNumber();
++		const auto firstTimestamp = firstPacket->GetTimestamp();
++		const auto firstLength    = firstPacket->GetLength();
++		const std::vector<uint8_t> firstBytes(
++		  firstPacket->GetBuffer(), firstPacket->GetBuffer() + firstPacket->GetLength());
++
++		std::string firstMid;
++		uint32_t firstAbsSendTime;
++		uint16_t firstWideSequence;
++		REQUIRE(firstPacket->ReadMid(firstMid));
++		REQUIRE(firstPacket->ReadAbsSendTime(firstAbsSendTime));
++		REQUIRE(firstPacket->ReadTransportWideCc01(firstWideSequence));
++
++		RTC::RTP::ProbationGenerator secondGenerator;
++		auto* secondPacket = secondGenerator.GetNextPacket(700);
++
++		REQUIRE(secondPacket != firstPacket);
++		REQUIRE(secondPacket->UpdateAbsSendTime(5678));
++		REQUIRE(secondPacket->UpdateTransportWideCc01(8765));
++		secondPacket = secondGenerator.GetNextPacket(1200);
++
++		REQUIRE(firstPacket->GetSequenceNumber() == firstSequence);
++		REQUIRE(firstPacket->GetTimestamp() == firstTimestamp);
++		REQUIRE(firstPacket->GetLength() == firstLength);
++		REQUIRE(
++		  std::vector<uint8_t>(firstPacket->GetBuffer(), firstPacket->GetBuffer() + firstPacket->GetLength()) ==
++		  firstBytes);
++
++		std::string retainedMid;
++		uint32_t retainedAbsSendTime;
++		uint16_t retainedWideSequence;
++		REQUIRE(firstPacket->ReadMid(retainedMid));
++		REQUIRE(firstPacket->ReadAbsSendTime(retainedAbsSendTime));
++		REQUIRE(firstPacket->ReadTransportWideCc01(retainedWideSequence));
++		REQUIRE(retainedMid == firstMid);
++		REQUIRE(retainedAbsSendTime == firstAbsSendTime);
++		REQUIRE(retainedWideSequence == firstWideSequence);
++
++		firstGenerator.GetNextPacket(1100);
++
++		REQUIRE(secondPacket->GetLength() == 1200);
++		REQUIRE(secondPacket->ReadAbsSendTime(retainedAbsSendTime));
++		REQUIRE(secondPacket->ReadTransportWideCc01(retainedWideSequence));
++		REQUIRE(retainedAbsSendTime != firstAbsSendTime);
++		REQUIRE(retainedWideSequence != firstWideSequence);
++	}
+ }
+diff --git a/worker/include/RTC/Producer.hpp b/worker/include/RTC/Producer.hpp
+--- a/worker/include/RTC/Producer.hpp
++++ b/worker/include/RTC/Producer.hpp
+@@ -168,6 +168,7 @@ namespace RTC
+ 		void HandleNotification(Channel::ChannelNotification* notification) override;
+ 
+ 	private:
+-		RTC::RTP::RtpStreamRecv* GetRtpStream(const RTC::RTP::Packet* packet);
++		RTC::RTP::RtpStreamRecv* GetRtpStream(
++		  const RTC::RTP::Packet* packet, bool& preMediaRtxPacket);
+ 		RTC::RTP::RtpStreamRecv* CreateRtpStream(
+ 		  const RTC::RTP::Packet* packet, const RTC::RtpCodecParameters& mediaCodec, size_t encodingIdx);
+diff --git a/worker/src/RTC/Producer.cpp b/worker/src/RTC/Producer.cpp
+--- a/worker/src/RTC/Producer.cpp
++++ b/worker/src/RTC/Producer.cpp
+@@ -519,9 +519,13 @@ namespace RTC
+ 				// Increase receive transmission.
+ 				this->listener->OnProducerReceiveData(this, len);
+ 
+-				if (len > ProducerSendBufferSize)
++				if (len > RTC::Consts::IncomingRtpPacketMaxSize)
+ 				{
+-					MS_WARN_TAG(rtp, "given RTP packet exceeds maximum size [len:%i]", len);
++					MS_WARN_TAG(
++					  rtp,
++					  "ignoring RTP packet exceeding maximum size [len:%zu, max len:%zu]",
++					  static_cast<size_t>(len),
++					  RTC::Consts::IncomingRtpPacketMaxSize);
+ 
+ 					break;
+ 				}
+@@ -565,11 +569,20 @@ namespace RTC
+ 		// Count number of RTP streams.
+ 		auto numRtpStreamsBefore = this->mapSsrcRtpStream.size();
+ 
+-		auto* rtpStream = GetRtpStream(packet);
++		bool preMediaRtxPacket{ false };
++		auto* rtpStream = GetRtpStream(packet, preMediaRtxPacket);
+ 
+ 		if (!rtpStream)
+ 		{
+-			MS_WARN_TAG(rtp, "no stream found for received packet [ssrc:%" PRIu32 "]", packet->GetSsrc());
++			if (preMediaRtxPacket)
++			{
++				MS_DEBUG_2TAGS(
++				  rtp, rtx, "no stream found for pre-media RTX packet [ssrc:%" PRIu32 "]", packet->GetSsrc());
++			}
++			else
++			{
++				MS_WARN_TAG(rtp, "no stream found for received packet [ssrc:%" PRIu32 "]", packet->GetSsrc());
++			}
+ 
+ #ifdef MS_RTC_LOGGER_RTP
+ 			packet->logger.Discarded(RTC::RtcLogger::RtpPacket::DiscardReason::RECV_RTP_STREAM_NOT_FOUND);
+@@ -677,6 +690,24 @@ namespace RTC
+ 			return ReceiveRtpPacketResult::DISCARDED;
+ 		}
+ 
++		// Discard the packet if, once RTX encoded and protected with SRTP, it could
++		// be larger than what the receiver accepts.
++		if (
++		  packet->GetLength() + RTC::Consts::RtxOverhead + RTC::Consts::SrtpMaxOverhead >
++		  RTC::Consts::OutgoingRtpPacketMaxSize)
++		{
++			MS_WARN_TAG(
++			  rtp,
++			  "discarding RTP packet that would exceed maximum size once sent [ssrc:%" PRIu32
++			  ", seq:%" PRIu16 ", len:%zu, max len:%zu]",
++			  packet->GetSsrc(),
++			  packet->GetSequenceNumber(),
++			  packet->GetLength() + RTC::Consts::RtxOverhead + RTC::Consts::SrtpMaxOverhead,
++			  RTC::Consts::OutgoingRtpPacketMaxSize);
++
++			return ReceiveRtpPacketResult::DISCARDED;
++		}
++
+ 		// Post-process the packet.
+ 		PostProcessRtpPacket(
+ 		  packet,
+@@ -826,10 +857,12 @@ namespace RTC
+ 		this->keyFrameRequestManager->KeyFrameNeeded(ssrc);
+ 	}
+ 
+-	RTC::RTP::RtpStreamRecv* Producer::GetRtpStream(const RTC::RTP::Packet* packet)
++	RTC::RTP::RtpStreamRecv* Producer::GetRtpStream(
++	  const RTC::RTP::Packet* packet, bool& preMediaRtxPacket)
+ 	{
+ 		MS_TRACE();
+ 
++		preMediaRtxPacket         = false;
+ 		const uint32_t ssrc       = packet->GetSsrc();
+ 		const uint8_t payloadType = packet->GetPayloadType();
+ 
+@@ -881,6 +914,7 @@ namespace RTC
+ 				// Ignore if no stream has been created yet for the corresponding encoding.
+ 				if (it == this->mapSsrcRtpStream.end())
+ 				{
++					preMediaRtxPacket = true;
+ 					MS_DEBUG_2TAGS(rtp, rtx, "ignoring RTX packet for not yet created RtpStream (ssrc lookup)");
+ 
+ 					return nullptr;
+@@ -972,6 +1006,7 @@ namespace RTC
+ 						}
+ 					}
+ 
++					preMediaRtxPacket = true;
+ 					MS_DEBUG_2TAGS(rtp, rtx, "ignoring RTX packet for not yet created RtpStream (RID lookup)");
+ 
+ 					return nullptr;
+@@ -1293,7 +1328,7 @@ namespace RTC
+ 			// Proxy http://www.webrtc.org/experiments/rtp-hdrext/playout-delay
+ 			extenValue = packet->GetExtensionValue(this->rtpHeaderExtensionIds.playoutDelay, extenLen);
+ 
+-			if (extenValue)
++			if (extenValue && extenLen > 0)
+ 			{
+ 				std::memcpy(bufferPtr, extenValue, extenLen);
+ 
+@@ -1311,7 +1346,7 @@ namespace RTC
+ 				// Proxy urn:ietf:params:rtp-hdrext:ssrc-audio-level.
+ 				extenValue = packet->GetExtensionValue(this->rtpHeaderExtensionIds.ssrcAudioLevel, extenLen);
+ 
+-				if (extenValue)
++				if (extenValue && extenLen > 0)
+ 				{
+ 					std::memcpy(bufferPtr, extenValue, extenLen);
+ 
+@@ -1368,7 +1403,7 @@ namespace RTC
+ 				extenValue =
+ 				  packet->GetExtensionValue(this->rtpHeaderExtensionIds.dependencyDescriptor, extenLen);
+ 
+-				if (extenValue)
++				if (extenValue && extenLen > 0)
+ 				{
+ 					std::memcpy(bufferPtr, extenValue, extenLen);
+ 
+@@ -1385,7 +1420,7 @@ namespace RTC
+ 				extenValue =
+ 				  packet->GetExtensionValue(this->rtpHeaderExtensionIds.videoOrientation, extenLen);
+ 
+-				if (extenValue)
++				if (extenValue && extenLen > 0)
+ 				{
+ 					std::memcpy(bufferPtr, extenValue, extenLen);
+ 
+@@ -1401,7 +1436,7 @@ namespace RTC
+ 				// Proxy urn:ietf:params:rtp-hdrext:toffset.
+ 				extenValue = packet->GetExtensionValue(this->rtpHeaderExtensionIds.timeOffset, extenLen);
+ 
+-				if (extenValue)
++				if (extenValue && extenLen > 0)
+ 				{
+ 					std::memcpy(bufferPtr, extenValue, extenLen);
+ 
+@@ -1425,7 +1460,7 @@ namespace RTC
+ 				extenValue =
+ 				  packet->GetExtensionValue(this->rtpHeaderExtensionIds.mediasoupPacketId, extenLen);
+ 
+-				if (extenValue)
++				if (extenValue && extenLen > 0)
+ 				{
+ 					std::memcpy(bufferPtr, extenValue, extenLen);
+ 
+@@ -1455,7 +1490,19 @@ namespace RTC
+ 				}
+ 			}
+ 
+-			packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::Auto, extensions);
++			if (!packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::Auto, extensions))
++			{
++				MS_WARN_TAG(
++				  rtp,
++				  "no room in the packet for its header extensions, discarding it [ssrc:%" PRIu32
++				  ", seq:%" PRIu16 ", len:%zu, buffer len:%zu]",
++				  packet->GetSsrc(),
++				  packet->GetSequenceNumber(),
++				  packet->GetLength(),
++				  packet->GetBufferLength());
++
++				return false;
++			}
+ 		}
+ 
+ 		return true;
+diff --git a/worker/include/RTC/RTP/RtpStreamRecv.hpp b/worker/include/RTC/RTP/RtpStreamRecv.hpp
+--- a/worker/include/RTC/RTP/RtpStreamRecv.hpp
++++ b/worker/include/RTC/RTP/RtpStreamRecv.hpp
+@@ -312,5 +312,6 @@ namespace RTC
+ 			std::unique_ptr<RTC::NackGenerator> nackGenerator;
+ 			TimerHandleInterface* inactivityCheckPeriodicTimer{ nullptr };
+ 			bool inactive{ false };
++			bool inactivityTransitionReported{ false };
+ 			// Valid media + valid RTX.
+ 			TransmissionCounter transmissionCounter;
+diff --git a/worker/src/RTC/RTP/RtpStreamRecv.cpp b/worker/src/RTC/RTP/RtpStreamRecv.cpp
+--- a/worker/src/RTC/RTP/RtpStreamRecv.cpp
++++ b/worker/src/RTC/RTP/RtpStreamRecv.cpp
+@@ -997,8 +997,17 @@ namespace RTC
+ 
+ 				if (GetScore() != 0)
+ 				{
+-					MS_WARN_2TAGS(
+-					  rtp, score, "RTP inactivity detected, resetting score to 0 [ssrc:%" PRIu32 "]", GetSsrc());
++					if (this->inactivityTransitionReported)
++					{
++						MS_WARN_2TAGS(
++						  rtp, score, "RTP inactivity detected, resetting score to 0 [ssrc:%" PRIu32 "]", GetSsrc());
++					}
++					else
++					{
++						MS_DEBUG_2TAGS(
++						  rtp, score, "RTP inactivity detected, resetting score to 0 [ssrc:%" PRIu32 "]", GetSsrc());
++						this->inactivityTransitionReported = true;
++					}
+ 				}
+ 
+ 				ResetScore(0, /*notify*/ true);
+diff --git a/worker/src/RTC/TransportCongestionControlClient.cpp b/worker/src/RTC/TransportCongestionControlClient.cpp
+--- a/worker/src/RTC/TransportCongestionControlClient.cpp
++++ b/worker/src/RTC/TransportCongestionControlClient.cpp
+@@ -483,7 +483,7 @@ namespace RTC
+ 		// Also emit the event fast if we detect a high BWE value decrease.
+ 		else if (this->bitrates.availableBitrate < previousAvailableBitrate * 0.75)
+ 		{
+-			MS_WARN_TAG(
++			MS_DEBUG_TAG(
+ 			  bwe,
+ 			  "high BWE value decrease detected, notifying the listener [now:%" PRIu32 ", before:%" PRIu32
+ 			  "]",
+diff --git a/worker/deps/libwebrtc/libwebrtc/modules/congestion_controller/goog_cc/probe_controller.cc b/worker/deps/libwebrtc/libwebrtc/modules/congestion_controller/goog_cc/probe_controller.cc
+--- a/worker/deps/libwebrtc/libwebrtc/modules/congestion_controller/goog_cc/probe_controller.cc
++++ b/worker/deps/libwebrtc/libwebrtc/modules/congestion_controller/goog_cc/probe_controller.cc
+@@ -389,7 +389,7 @@ std::vector<ProbeClusterConfig> ProbeController::Process(int64_t at_time_ms) {
+     mid_call_probing_waiting_for_result_ = false;
+ 
+     if (state_ == State::kWaitingForProbingResult) {
+-      MS_WARN_TAG(bwe, "kWaitingForProbingResult: timeout");
++      MS_DEBUG_TAG(bwe, "kWaitingForProbingResult: timeout");
+       state_ = State::kProbingComplete;
+       min_bitrate_to_probe_further_bps_ = kExponentialProbingDisabled;
+     }
+diff --git a/worker/src/RTC/WebRtcServer.cpp b/worker/src/RTC/WebRtcServer.cpp
+--- a/worker/src/RTC/WebRtcServer.cpp
++++ b/worker/src/RTC/WebRtcServer.cpp
+@@ -479,7 +479,7 @@ namespace RTC
+ 
+ 		if (it == this->mapTupleWebRtcTransport.end())
+ 		{
+-			MS_WARN_TAG(ice, "ignoring received non STUN data from unknown tuple");
++			MS_DEBUG_TAG(ice, "ignoring received non STUN data from unknown tuple");
+ 
+ 			return;
+ 		}
+diff --git a/worker/src/RTC/DtlsTransport.cpp b/worker/src/RTC/DtlsTransport.cpp
+--- a/worker/src/RTC/DtlsTransport.cpp
++++ b/worker/src/RTC/DtlsTransport.cpp
+@@ -1116,7 +1116,7 @@ namespace RTC
+ 			return;
+ 		}
+ 
+-		MS_WARN_TAG(dtls, "resetting DTLS transport");
++		MS_DEBUG_TAG(dtls, "resetting DTLS transport");
+ 
+ 		// Stop the DTLS timer.
+ 		this->timer->Stop();
+@@ -1674,8 +1674,17 @@ namespace RTC
+ 			}
+ 
+ 			if ((where & SSL_CB_READ) != 0)
+ 			{
+-				MS_WARN_TAG(dtls, "received DTLS %s alert: %s", alertType, SSL_alert_desc_string_long(ret));
++				const char* alertDescription = SSL_alert_desc_string_long(ret);
++
++				if (std::strcmp(alertType, "warning") == 0 && std::strcmp(alertDescription, "close notify") == 0)
++				{
++					MS_DEBUG_TAG(dtls, "received DTLS %s alert: %s", alertType, alertDescription);
++				}
++				else
++				{
++					MS_WARN_TAG(dtls, "received DTLS %s alert: %s", alertType, alertDescription);
++				}
+ 			}
+ 			else if ((where & SSL_CB_WRITE) != 0)
+ 			{
+diff --git a/worker/src/RTC/WebRtcTransport.cpp b/worker/src/RTC/WebRtcTransport.cpp
+--- a/worker/src/RTC/WebRtcTransport.cpp
++++ b/worker/src/RTC/WebRtcTransport.cpp
+@@ -5,6 +5,7 @@
+ #include "FBS/webRtcTransport.h"
+ #include "Logger.hpp"
+ #include "MediaSoupErrors.hpp"
++#include "RTC/Consts.hpp"
+ #include "RTC/PortManager.hpp"
+ #include "Settings.hpp"
+ #include "Utils.hpp"
+@@ -1000,6 +1001,17 @@ namespace RTC
+ 	{
+ 		MS_TRACE();
+ 
++		if (len > RTC::Consts::IncomingRtpPacketMaxSize)
++		{
++			MS_WARN_TAG(
++			  rtp,
++			  "ignoring RTP packet exceeding maximum size [len:%zu, max len:%zu]",
++			  len,
++			  RTC::Consts::IncomingRtpPacketMaxSize);
++
++			return;
++		}
++
+ 		// Ensure DTLS is connected.
+ 		if (this->dtlsTransport->GetState() != RTC::DtlsTransport::DtlsState::CONNECTED)
+ 		{
+@@ -1417,7 +1429,7 @@ namespace RTC
+ 	{
+ 		MS_TRACE();
+ 
+-		MS_WARN_TAG(dtls, "DTLS remotely closed");
++		MS_DEBUG_TAG(dtls, "DTLS remotely closed");
+ 
+ 		// Notify the Node WebRtcTransport.
+ 		auto dtlsStateChangeOffset = FBS::WebRtcTransport::CreateDtlsStateChangeNotification(
+diff --git a/worker/test/src/Utils/TestCrypto.cpp b/worker/test/src/Utils/TestCrypto.cpp
+--- a/worker/test/src/Utils/TestCrypto.cpp
++++ b/worker/test/src/Utils/TestCrypto.cpp
+@@ -2,5 +2,6 @@
+ #include "Utils.hpp"
+ #include <ankerl/unordered_dense.h>
++#include <array>
+ #include <catch2/catch_test_macros.hpp>
+ #include <limits> // std::numeric_limits()
+ 
+@@ -8,6 +9,6 @@ SCENARIO("Utils::Crypto", "[utils][crypto]")
+ 	SECTION("GetCRC32()")
+ 	{
+-		uint8_t dataEmpty[] = {};
++		std::array<uint8_t, 0> dataEmpty{};
+ 		uint8_t dataZero[]  = { 0 };
+ 		// clang-format off
+ 		uint8_t dataRandom[] =
+@@ -18,7 +19,7 @@ SCENARIO("Utils::Crypto", "[utils][crypto]")
+ 		};
+ 		// clang-format on
+ 
+-		REQUIRE(Utils::Crypto::GetCRC32(dataEmpty, sizeof(dataEmpty)) == 0U);
++		REQUIRE(Utils::Crypto::GetCRC32(dataEmpty.data(), dataEmpty.size()) == 0U);
+ 		REQUIRE(Utils::Crypto::GetCRC32(dataZero, sizeof(dataZero)) == 0xD202EF8D);
+ 		REQUIRE(Utils::Crypto::GetCRC32(dataRandom, sizeof(dataRandom)) == 0xEEE31378);
+ 	}
+@@ -28,7 +29,7 @@ SCENARIO("Utils::Crypto", "[utils][crypto]")
+ 		// Tests copied from dcSCTP code in libwebrtc:
+ 		// https://webrtc.googlesource.com/src//+/refs/heads/main/net/dcsctp/packet/crc32c_test.cc
+ 
+-		uint8_t dataEmpty[]     = {};
++		std::array<uint8_t, 0> dataEmpty{};
+ 		uint8_t dataZero[]      = { 0 };
+ 		uint8_t dataManyZeros[] = { 0, 0, 0, 0 };
+ 		uint8_t dataShort[]     = { 1, 2, 3, 4 };
+@@ -58,7 +59,7 @@ SCENARIO("Utils::Crypto", "[utils][crypto]")
+ 		};
+ 		// clang-format on
+ 
+-		REQUIRE(Utils::Crypto::GetCRC32c(dataEmpty, sizeof(dataEmpty)) == 0);
++		REQUIRE(Utils::Crypto::GetCRC32c(dataEmpty.data(), dataEmpty.size()) == 0);
+ 		REQUIRE(Utils::Crypto::GetCRC32c(dataZero, sizeof(dataZero)) == 0x51537d52);
+ 		REQUIRE(Utils::Crypto::GetCRC32c(dataManyZeros, sizeof(dataManyZeros)) == 0xC74B6748);
+ 		REQUIRE(Utils::Crypto::GetCRC32c(dataShort, sizeof(dataShort)) == 0xF48C3029);
+diff --git a/worker/test/src/RTC/TestSimulcastProducerStreamManager.cpp b/worker/test/src/RTC/TestSimulcastProducerStreamManager.cpp
+--- a/worker/test/src/RTC/TestSimulcastProducerStreamManager.cpp
++++ b/worker/test/src/RTC/TestSimulcastProducerStreamManager.cpp
+@@ -4,0 +5 @@
++#include "RTC/RemoteCaptureTimeEstimator.hpp"
+@@ -8,0 +10 @@
++#include <array>
+@@ -82 +84,2 @@
+-		MockEncodingContext() : RTC::RTP::Codecs::EncodingContext(MockEncodingContext::params)
++		explicit MockEncodingContext(uint8_t temporalLayers = 1u)
++		  : RTC::RTP::Codecs::EncodingContext(MockEncodingContext::BuildParams(temporalLayers))
+@@ -90 +93,6 @@
+-		static RTC::RTP::Codecs::EncodingContext::Params params;
++		static RTC::RTP::Codecs::EncodingContext::Params& BuildParams(uint8_t temporalLayers)
++		{
++			static thread_local RTC::RTP::Codecs::EncodingContext::Params params;
++			params.temporalLayers = temporalLayers;
++			return params;
++		}
+@@ -92,3 +99,0 @@
+-
+-	// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+-	RTC::RTP::Codecs::EncodingContext::Params MockEncodingContext::params;
+@@ -105 +110 @@
+-		  RTC::RTP::Codecs::EncodingContext* /*context*/,
++		  RTC::RTP::Codecs::EncodingContext* context,
+@@ -109 +114,16 @@
+-			return this->processResult;
++			if (!this->processResult || this->temporalLayer > context->GetTargetTemporalLayer())
++			{
++				return false;
++			}
++
++			if (this->temporalLayer > context->GetCurrentTemporalLayer())
++			{
++				context->SetCurrentTemporalLayer(this->temporalLayer);
++			}
++
++			if (context->GetCurrentTemporalLayer() > context->GetTargetTemporalLayer())
++			{
++				context->SetCurrentTemporalLayer(context->GetTargetTemporalLayer());
++			}
++
++			return true;
+@@ -131 +151 @@
+-			return 0;
++			return this->temporalLayer;
+@@ -140,0 +161,86 @@
++		uint8_t temporalLayer{ 0u };
++	};
++
++	class MaxAltRtpStreamRecv : public RTC::RTP::RtpStreamRecv
++	{
++	public:
++		MaxAltRtpStreamRecv(
++		  RTC::RTP::RtpStreamRecv::Listener* listener,
++		  SharedInterface* shared,
++		  uint32_t ssrc,
++		  const std::string& rid,
++		  std::array<uint32_t, 3> temporalBitrates)
++		  : RTC::RTP::RtpStreamRecv(
++		      listener,
++		      shared,
++		      MaxAltRtpStreamRecv::BuildParams(ssrc, rid),
++		      0u,
++		      false),
++		    temporalBitrates(temporalBitrates)
++		{
++		}
++
++		uint32_t GetBitrate(uint64_t /*nowMs*/) override
++		{
++			return GetBitrate(0u, 0u, 2u);
++		}
++
++		uint32_t GetBitrate(
++		  uint64_t /*nowMs*/, uint8_t /*spatialLayer*/, uint8_t temporalLayer) override
++		{
++			uint32_t bitrate{ 0u };
++
++			for (size_t idx{ 0u }; idx <= temporalLayer && idx < this->temporalBitrates.size(); ++idx)
++			{
++				bitrate += this->temporalBitrates[idx];
++			}
++
++			return bitrate;
++		}
++
++		uint32_t GetSpatialLayerBitrate(uint64_t /*nowMs*/, uint8_t /*spatialLayer*/) override
++		{
++			return GetBitrate(0u);
++		}
++
++		uint32_t GetLayerBitrate(
++		  uint64_t /*nowMs*/, uint8_t /*spatialLayer*/, uint8_t temporalLayer) override
++		{
++			return this->temporalBitrates.at(temporalLayer);
++		}
++
++	private:
++		static RTC::RTP::RtpStream::Params& BuildParams(uint32_t ssrc, const std::string& rid)
++		{
++			static thread_local RTC::RTP::RtpStream::Params params;
++			params               = RTC::RTP::RtpStream::Params{};
++			params.ssrc          = ssrc;
++			params.rid           = rid;
++			params.clockRate     = 90000u;
++			params.temporalLayers = 3u;
++			return params;
++		}
++
++	private:
++		std::array<uint32_t, 3> temporalBitrates;
++	};
++
++	struct AllocationResult
++	{
++		uint32_t usedBitrate{ 0u };
++		uint32_t remainingBitrate{ 0u };
++		uint8_t iterations{ 0u };
++	};
++
++	constexpr uint32_t MaxAltR0Bitrate{ 5188000u };
++	constexpr uint32_t MaxAltR1Bitrate{ 39891000u };
++	constexpr uint32_t MaxAltR2Bitrate{ 220000000u };
++	constexpr uint32_t InitialAvailableBitrate{ 50000000u };
++	constexpr uint32_t HighAvailableBitrate{ 250000000u };
++
++	const std::array<std::string, 3> MaxAltRids = { "r0", "r1", "r2" };
++	const std::array<uint32_t, 3> MaxAltSsrcs   = { MappedSsrc0, MappedSsrc1, MappedSsrc2 };
++	const std::array<std::array<uint32_t, 3>, 3> MaxAltTemporalBitrates = {
++		std::array<uint32_t, 3>{ 1297000u, 1297000u, 2594000u },
++		std::array<uint32_t, 3>{ 9972750u, 9972750u, 19945500u },
++		std::array<uint32_t, 3>{ 55000000u, 55000000u, 110000000u },
+@@ -194,0 +301,110 @@
++	std::unique_ptr<RTC::SimulcastProducerStreamManager> createMaxAltManager(
++	  MockListener* listener, SharedInterface* shared, RTC::ConsumerTypes::VideoLayers preferredLayers = { 2, 2 })
++	{
++		std::vector<RTC::RtpEncodingParameters> consumableRtpEncodings;
++
++		for (size_t idx{ 0u }; idx < MaxAltSsrcs.size(); ++idx)
++		{
++			RTC::RtpEncodingParameters encoding;
++			encoding.ssrc           = MaxAltSsrcs[idx];
++			encoding.rid            = MaxAltRids[idx];
++			encoding.scalabilityMode = "S1T3";
++			encoding.temporalLayers = 3u;
++			consumableRtpEncodings.push_back(encoding);
++		}
++
++		return std::make_unique<RTC::SimulcastProducerStreamManager>(
++		  consumableRtpEncodings,
++		  preferredLayers,
++		  std::make_unique<MockEncodingContext>(3u),
++		  RTC::Media::Kind::VIDEO,
++		  true,
++		  listener,
++		  shared);
++	}
++
++	std::array<std::unique_ptr<MaxAltRtpStreamRecv>, 3> createMaxAltStreams(SharedInterface* shared)
++	{
++		std::array<std::unique_ptr<MaxAltRtpStreamRecv>, 3> streams;
++
++		for (size_t idx{ 0u }; idx < streams.size(); ++idx)
++		{
++			streams[idx] = std::make_unique<MaxAltRtpStreamRecv>(
++			  &streamRecvListener, shared, MaxAltSsrcs[idx], MaxAltRids[idx], MaxAltTemporalBitrates[idx]);
++		}
++
++		return streams;
++	}
++
++	void wireMaxAltStreams(
++	  RTC::SimulcastProducerStreamManager* manager,
++	  const std::array<std::unique_ptr<MaxAltRtpStreamRecv>, 3>& streams,
++	  size_t count = 3u)
++	{
++		for (size_t idx{ 0u }; idx < count; ++idx)
++		{
++			manager->ProducerRtpStream(streams[idx].get(), MaxAltSsrcs[idx]);
++		}
++	}
++
++	AllocationResult allocateMaxAlt(
++	  RTC::SimulcastProducerStreamManager* manager,
++	  uint32_t availableBitrate,
++	  uint64_t nowMs,
++	  uint64_t rtpStreamActiveMs = 0u)
++	{
++		AllocationResult result{ .remainingBitrate = availableBitrate };
++
++		while (result.remainingBitrate > 0u && result.iterations < 12u)
++		{
++			const auto usedBitrate = manager->IncreaseLayer(
++			  result.remainingBitrate, false, 0.0f, nowMs);
++
++			if (usedBitrate == 0u)
++			{
++				break;
++			}
++
++			REQUIRE(usedBitrate <= result.remainingBitrate);
++			result.usedBitrate += usedBitrate;
++			result.remainingBitrate -= usedBitrate;
++			++result.iterations;
++		}
++
++		manager->ApplyLayers(rtpStreamActiveMs);
++
++		return result;
++	}
++
++	void setCaptureMappings(
++	  const std::array<std::unique_ptr<MaxAltRtpStreamRecv>, 3>& streams,
++	  const std::array<uint64_t, 3>& captureMs,
++	  const std::array<uint32_t, 3>& timestamps)
++	{
++		for (size_t idx{ 0u }; idx < streams.size(); ++idx)
++		{
++			streams[idx]->SetCaptureMapping(captureMs[idx], timestamps[idx]);
++		}
++	}
++
++	RTC::ProducerStreamManager::RtpPacketProcessResult processMaxAltPacket(
++	  RTC::SimulcastProducerStreamManager* manager,
++	  RTC::RTP::Packet* packet,
++	  uint32_t ssrc,
++	  uint16_t sequenceNumber,
++	  uint32_t timestamp,
++	  bool isKeyFrame,
++	  uint8_t temporalLayer = 0u)
++	{
++		packet->SetSsrc(ssrc);
++		packet->SetSequenceNumber(sequenceNumber);
++		packet->SetTimestamp(timestamp);
++
++		auto* handler          = new MockPayloadDescriptorHandler();
++		handler->isKeyFrame    = isKeyFrame;
++		handler->temporalLayer = temporalLayer;
++		packet->SetPayloadDescriptorHandler(handler);
++
++		return manager->ProcessRtpPacket(packet, false, 90000u, 0u);
++	}
++
+@@ -216,0 +433,86 @@
++
++SCENARIO("Simulcast capture mapping admission", "[capture-mapping]")
++{
++	MockListener listener;
++	auto manager = createManager(&listener, TwoSsrcs, { 1, 0 });
++	auto rtpStream0 = createRtpStreamRecv(MappedSsrc0);
++	auto rtpStream1 = createRtpStreamRecv(MappedSsrc1);
++	std::unique_ptr<RTC::RTP::Packet> packet(
++	  RTC::RTP::Packet::Factory(rtpCommon::FactoryBuffer, sizeof(rtpCommon::FactoryBuffer)));
++	packet->SetPayloadType(1);
++	packet->SetTimestamp(1000);
++	packet->SetPayloadLength(40);
++	manager->ProducerRtpStream(rtpStream0.get(), MappedSsrc0);
++	manager->ProducerRtpStream(rtpStream1.get(), MappedSsrc1);
++	for (auto* stream : { rtpStream0.get(), rtpStream1.get() })
++	{
++		packet->SetSsrc(stream->GetSsrc());
++		feedRtpStreamRecv(stream, packet.get(), 10);
++		RTC::RTCP::SenderReport sr;
++		sr.SetSsrc(stream->GetSsrc());
++		sr.SetNtpSec(1000);
++		sr.SetNtpFrac(0);
++		sr.SetRtpTs(90000);
++		stream->ReceiveRtcpSenderReport(&sr);
++		REQUIRE(stream->GetScore() > 0u);
++		REQUIRE_FALSE(stream->GetCaptureMapping().has_value());
++	}
++	manager->UpdateTargetLayers(0, 0);
++	REQUIRE(manager->GetTargetLayers().spatial == 0);
++
++	SECTION("Mapped target can replace an unmapped reference")
++	{
++		rtpStream1->SetCaptureMapping(1000, 1000);
++		manager->ProducerRtcpSenderReport(rtpStream1.get(), true);
++		REQUIRE(manager->GetTargetLayers().spatial == 1);
++	}
++
++	SECTION("A later target mapping triggers reevaluation with an established reference")
++	{
++		rtpStream0->SetCaptureMapping(1000, 1000);
++		manager->ProducerRtcpSenderReport(rtpStream0.get(), true);
++		REQUIRE(manager->GetTargetLayers().spatial == 0);
++		rtpStream1->SetCaptureMapping(1000, 1000);
++		manager->ProducerRtcpSenderReport(rtpStream1.get(), false);
++		REQUIRE(manager->GetTargetLayers().spatial == 1);
++	}
++	SECTION("Unchanged reports do not repeatedly request bitrate allocation")
++	{
++		manager->SetExternallyManagedBitrate();
++		rtpStream0->ResetScore(0u, false);
++		rtpStream1->SetCaptureMapping(1000, 1000);
++		manager->ProducerRtcpSenderReport(rtpStream1.get(), false);
++		REQUIRE(listener.needBitrateChangeCount == 1);
++		for (size_t index = 0; index < 10; ++index)
++		{
++			manager->ProducerRtcpSenderReport(rtpStream1.get(), false);
++		}
++		REQUIRE(listener.needBitrateChangeCount == 1);
++	}
++
++	SECTION("A replacement stream can announce its own mapping")
++	{
++		manager->SetExternallyManagedBitrate();
++		rtpStream0->ResetScore(0u, false);
++		rtpStream1->SetCaptureMapping(1000, 1000);
++		manager->ProducerRtcpSenderReport(rtpStream1.get(), false);
++		REQUIRE(listener.needBitrateChangeCount == 1);
++		auto replacement = createRtpStreamRecv(MappedSsrc1);
++		packet->SetSsrc(MappedSsrc1);
++		feedRtpStreamRecv(replacement.get(), packet.get(), 10);
++		replacement->SetCaptureMapping(2000, 2000);
++		manager->ProducerRtpStream(replacement.get(), MappedSsrc1);
++		manager->ProducerRtcpSenderReport(replacement.get(), false);
++		REQUIRE(listener.needBitrateChangeCount == 2);
++	}
++
++	SECTION("Unmapped targets remain ineligible")
++	{
++		rtpStream0->SetCaptureMapping(1000, 1000);
++		manager->ProducerRtcpSenderReport(rtpStream0.get(), true);
++		manager->ProducerRtcpSenderReport(rtpStream1.get(), true);
++		REQUIRE(manager->GetTargetLayers().spatial == 0);
++	}
++
++}
++
+@@ -1365,0 +1668,427 @@
++
++SCENARIO(
++  "SimulcastProducerStreamManager max-alt three-stream promotion and capture-time conviction",
++  "[rtp][producerstreammanager][simulcast][layer-selection]")
++{
++	constexpr uint64_t LocalBaseMs{ 1000000u };
++	constexpr uint32_t RemoteBaseNtpSec{ 1000u };
++	const std::array<uint32_t, 3> senderReportTimestamps = { 90000u, 180000u, 270000u };
++
++	uint64_t nowMs{ LocalBaseMs };
++	mocks::MockShared convictionShared([&nowMs]() { return nowMs; });
++	MockListener listener;
++	auto manager = createMaxAltManager(&listener, &convictionShared);
++	auto streams = createMaxAltStreams(&convictionShared);
++	std::unique_ptr<RTC::RTP::Packet> packet(
++	  RTC::RTP::Packet::Factory(rtpCommon::FactoryBuffer, sizeof(rtpCommon::FactoryBuffer)));
++	packet->SetPayloadType(1u);
++	packet->SetPayloadLength(40u);
++
++	for (size_t idx{ 0u }; idx < streams.size(); ++idx)
++	{
++		REQUIRE(streams[idx]->GetRid() == MaxAltRids[idx]);
++		REQUIRE(streams[idx]->GetSsrc() == MaxAltSsrcs[idx]);
++		REQUIRE(streams[idx]->GetBitrate(nowMs) == MaxAltTemporalBitrates[idx][0] +
++		                                               MaxAltTemporalBitrates[idx][1] +
++		                                               MaxAltTemporalBitrates[idx][2]);
++		REQUIRE(streams[idx]->GetScore() == 10u);
++		packet->SetSsrc(MaxAltSsrcs[idx]);
++		packet->SetSequenceNumber(1u);
++		packet->SetTimestamp(senderReportTimestamps[idx]);
++		REQUIRE(streams[idx]->ReceivePacket(packet.get()));
++	}
++
++	REQUIRE(streams[0]->GetBitrate(nowMs) == MaxAltR0Bitrate);
++	REQUIRE(streams[1]->GetBitrate(nowMs) == MaxAltR1Bitrate);
++	REQUIRE(streams[2]->GetBitrate(nowMs) == MaxAltR2Bitrate);
++
++	wireMaxAltStreams(manager.get(), streams);
++	manager->SetExternallyManagedBitrate();
++
++	const auto initialAllocation =
++	  allocateMaxAlt(manager.get(), InitialAvailableBitrate, nowMs);
++
++	REQUIRE(initialAllocation.usedBitrate == MaxAltR1Bitrate);
++	REQUIRE(initialAllocation.remainingBitrate == InitialAvailableBitrate - MaxAltR1Bitrate);
++	REQUIRE(
++	  MaxAltTemporalBitrates[2][0] - MaxAltR1Bitrate > initialAllocation.remainingBitrate);
++	REQUIRE(manager->GetDesiredBitrate(nowMs) == MaxAltR2Bitrate);
++	REQUIRE(manager->GetDesiredBitrate(nowMs) > InitialAvailableBitrate);
++	REQUIRE(manager->GetTargetLayers().spatial == 1);
++	REQUIRE(manager->GetTargetLayers().temporal == 2);
++
++	const auto initialSwitch = processMaxAltPacket(
++	  manager.get(), packet.get(), MappedSsrc1, 1u, senderReportTimestamps[1], true);
++
++	REQUIRE(initialSwitch.type == RTC::ProducerStreamManager::RtpPacketProcessResult::Type::FORWARD);
++	REQUIRE(initialSwitch.spatialLayerSwitched);
++	REQUIRE(manager->GetCurrentSpatialLayer() == 1);
++
++	const auto affordableWithoutMapping =
++	  allocateMaxAlt(manager.get(), HighAvailableBitrate, nowMs);
++
++	REQUIRE(MaxAltR2Bitrate <= HighAvailableBitrate);
++	REQUIRE_FALSE(streams[2]->GetCaptureMapping().has_value());
++	REQUIRE(affordableWithoutMapping.usedBitrate == MaxAltR1Bitrate);
++	REQUIRE(manager->GetTargetLayers().spatial == 1);
++
++	RTC::RemoteCaptureTimeEstimator estimator;
++	estimator.UpdateSource(false);
++
++	for (size_t idx{ 0u }; idx < streams.size(); ++idx)
++	{
++		nowMs = LocalBaseMs + (idx * 1000u);
++
++		RTC::RTCP::SenderReport report;
++		report.SetSsrc(MaxAltSsrcs[idx]);
++		report.SetNtpSec(RemoteBaseNtpSec + idx);
++		report.SetNtpFrac(0u);
++		report.SetRtpTs(senderReportTimestamps[idx]);
++
++		streams[idx]->ReceiveRtcpSenderReport(&report);
++		estimator.SenderReportReceived(streams[idx].get());
++
++		if (idx < 2u)
++		{
++			REQUIRE_FALSE(estimator.GetClockOffsetMs().has_value());
++			REQUIRE_FALSE(
++			  estimator.GetLocalCaptureMs(streams[idx].get(), senderReportTimestamps[idx]).has_value());
++			manager->ProducerRtcpSenderReport(streams[idx].get(), true);
++			REQUIRE(listener.needBitrateChangeCount == 0);
++		}
++	}
++
++	REQUIRE(nowMs - LocalBaseMs == 2000u);
++	REQUIRE(streams[2]->GetActiveMs() == 2000u);
++	REQUIRE(estimator.GetClockOffsetMs().has_value());
++
++	std::array<uint64_t, 3> captureMs;
++
++	for (size_t idx{ 0u }; idx < streams.size(); ++idx)
++	{
++		const auto localCaptureMs =
++		  estimator.GetLocalCaptureMs(streams[idx].get(), senderReportTimestamps[idx]);
++
++		REQUIRE(localCaptureMs.has_value());
++		captureMs[idx] = localCaptureMs.value();
++	}
++
++	setCaptureMappings(streams, captureMs, senderReportTimestamps);
++	manager->ProducerRtcpSenderReport(streams[2].get(), true);
++
++	REQUIRE(listener.needBitrateChangeCount == 1);
++
++	const auto promotedAllocation =
++	  allocateMaxAlt(manager.get(), HighAvailableBitrate, nowMs);
++
++	REQUIRE(promotedAllocation.usedBitrate == MaxAltR2Bitrate);
++	REQUIRE(promotedAllocation.usedBitrate <= HighAvailableBitrate);
++	REQUIRE(manager->GetTargetLayers().spatial == 2);
++	REQUIRE(manager->GetTargetLayers().temporal == 2);
++	REQUIRE(listener.lastKeyFrameRequestedMappedSsrc == MappedSsrc2);
++
++	const auto nonKeyR2 = processMaxAltPacket(
++	  manager.get(), packet.get(), MappedSsrc2, 2u, senderReportTimestamps[2], false);
++
++	REQUIRE(nonKeyR2.type == RTC::ProducerStreamManager::RtpPacketProcessResult::Type::BUFFER);
++	REQUIRE(manager->GetCurrentSpatialLayer() == 1);
++
++	const auto keyR2 = processMaxAltPacket(
++	  manager.get(), packet.get(), MappedSsrc2, 3u, senderReportTimestamps[2], true);
++
++	REQUIRE(keyR2.type == RTC::ProducerStreamManager::RtpPacketProcessResult::Type::FORWARD);
++	REQUIRE(keyR2.spatialLayerSwitched);
++	REQUIRE(manager->GetCurrentSpatialLayer() == 2);
++
++	const auto bitrateEventsBeforePeriodicReports = listener.needBitrateChangeCount;
++
++	for (uint32_t idx{ 3u }; idx < 5u; ++idx)
++	{
++		nowMs = LocalBaseMs + (idx * 1000u);
++
++		RTC::RTCP::SenderReport report;
++		report.SetSsrc(MappedSsrc2);
++		report.SetNtpSec(RemoteBaseNtpSec + idx);
++		report.SetNtpFrac(0u);
++		report.SetRtpTs(senderReportTimestamps[2] + ((idx - 2u) * 90000u));
++
++		streams[2]->ReceiveRtcpSenderReport(&report);
++		streams[2]->ResetScore(10u, false);
++		estimator.SenderReportReceived(streams[2].get());
++		manager->ProducerRtcpSenderReport(streams[2].get(), false);
++	}
++
++	REQUIRE(listener.needBitrateChangeCount == bitrateEventsBeforePeriodicReports);
++
++	const auto downgradedAllocation =
++	  allocateMaxAlt(manager.get(), InitialAvailableBitrate, nowMs, 9001u);
++
++	REQUIRE(downgradedAllocation.usedBitrate == MaxAltR1Bitrate);
++	REQUIRE(manager->GetTargetLayers().spatial == 1);
++
++	const auto downgradedSwitch = processMaxAltPacket(
++	  manager.get(), packet.get(), MappedSsrc1, 4u, 450000u, true);
++
++	REQUIRE(downgradedSwitch.type == RTC::ProducerStreamManager::RtpPacketProcessResult::Type::FORWARD);
++	REQUIRE(downgradedSwitch.spatialLayerSwitched);
++	REQUIRE(manager->GetCurrentSpatialLayer() == 1);
++
++	const auto downgradeAtMs = nowMs;
++	nowMs                    = downgradeAtMs + 9999u;
++
++	const auto guardedAllocation =
++	  allocateMaxAlt(manager.get(), HighAvailableBitrate, nowMs);
++
++	REQUIRE(guardedAllocation.usedBitrate == MaxAltR1Bitrate);
++	REQUIRE(manager->GetTargetLayers().spatial == 1);
++
++	nowMs = downgradeAtMs + 10000u;
++
++	const auto eligibleAllocation =
++	  allocateMaxAlt(manager.get(), HighAvailableBitrate, nowMs);
++
++	REQUIRE(eligibleAllocation.usedBitrate == MaxAltR2Bitrate);
++	REQUIRE(manager->GetTargetLayers().spatial == 2);
++	REQUIRE(manager->GetTargetLayers().temporal == 2);
++
++	const auto eligibleSwitch = processMaxAltPacket(
++	  manager.get(), packet.get(), MappedSsrc2, 5u, 540000u, true);
++
++	REQUIRE(eligibleSwitch.type == RTC::ProducerStreamManager::RtpPacketProcessResult::Type::FORWARD);
++	REQUIRE(eligibleSwitch.spatialLayerSwitched);
++	REQUIRE(manager->GetCurrentSpatialLayer() == 2);
++
++	for (int16_t temporalLayer{ 0 }; temporalLayer <= 2; ++temporalLayer)
++	{
++		manager->SetPreferredLayers({ 2, temporalLayer });
++		allocateMaxAlt(manager.get(), HighAvailableBitrate, nowMs);
++
++		REQUIRE(manager->GetPreferredLayers().spatial == 2);
++		REQUIRE(manager->GetPreferredLayers().temporal == temporalLayer);
++		REQUIRE(manager->GetTargetLayers().spatial == 2);
++		REQUIRE(manager->GetTargetLayers().temporal == temporalLayer);
++	}
++}
++
++SCENARIO(
++	"SimulcastProducerStreamManager temporal promotion transitions",
++	"[rtp][producerstreammanager][simulcast][temporal-promotion]")
++{
++	constexpr uint64_t NowMs{ 1000000u };
++	const std::array<uint64_t, 3> captureMs = { 1000000u, 1001000u, 1002000u };
++	const std::array<uint32_t, 3> timestamps = { 90000u, 180000u, 270000u };
++	std::unique_ptr<RTC::RTP::Packet> packet(
++	  RTC::RTP::Packet::Factory(rtpCommon::FactoryBuffer, sizeof(rtpCommon::FactoryBuffer)));
++
++	packet->SetPayloadType(1);
++	packet->SetPayloadLength(40);
++
++	SECTION("spatial downgrade promotes from 2/0 to 1/2")
++	{
++		mocks::MockShared temporalShared([]() { return NowMs; });
++		MockListener listener;
++		auto manager = createMaxAltManager(&listener, &temporalShared, { 2, 0 });
++		auto streams = createMaxAltStreams(&temporalShared);
++
++		wireMaxAltStreams(manager.get(), streams);
++		setCaptureMappings(streams, captureMs, timestamps);
++		for (auto& stream : streams)
++		{
++			stream->ResetScore(10u, false);
++		}
++		manager->SetExternallyManagedBitrate();
++		allocateMaxAlt(manager.get(), HighAvailableBitrate, NowMs);
++
++		REQUIRE(manager->GetPreferredLayers() == RTC::ConsumerTypes::VideoLayers{ 2, 0 });
++		REQUIRE(manager->GetTargetLayers() == RTC::ConsumerTypes::VideoLayers{ 2, 0 });
++
++		const auto initial = processMaxAltPacket(
++		  manager.get(), packet.get(), MappedSsrc2, 1u, timestamps[2], true, 0u);
++
++		REQUIRE(initial.spatialLayerSwitched);
++		REQUIRE(manager->GetCurrentSpatialLayer() == 2);
++		REQUIRE(manager->GetCurrentTemporalLayer() == 0);
++
++		manager->SetPreferredLayers({ 1, 2 });
++		allocateMaxAlt(manager.get(), HighAvailableBitrate, NowMs);
++
++		REQUIRE(manager->GetPreferredLayers() == RTC::ConsumerTypes::VideoLayers{ 1, 2 });
++		REQUIRE(manager->GetTargetLayers() == RTC::ConsumerTypes::VideoLayers{ 1, 2 });
++
++		const auto base = processMaxAltPacket(
++		  manager.get(), packet.get(), MappedSsrc1, 2u, timestamps[1], true, 0u);
++		const auto middle = processMaxAltPacket(
++		  manager.get(), packet.get(), MappedSsrc1, 3u, timestamps[1] + 3000u, false, 1u);
++		const auto high = processMaxAltPacket(
++		  manager.get(), packet.get(), MappedSsrc1, 4u, timestamps[1] + 6000u, false, 2u);
++
++		REQUIRE(base.spatialLayerSwitched);
++		REQUIRE(middle.temporalLayerChanged);
++		REQUIRE(high.temporalLayerChanged);
++		REQUIRE(manager->GetCurrentSpatialLayer() == 1);
++		REQUIRE(manager->GetCurrentTemporalLayer() == 2);
++	}
++
++	SECTION("same spatial stream promotes from 0/0 to 0/1")
++	{
++		mocks::MockShared temporalShared([]() { return NowMs; });
++		MockListener listener;
++		auto manager = createMaxAltManager(&listener, &temporalShared, { 0, 0 });
++		auto streams = createMaxAltStreams(&temporalShared);
++
++		wireMaxAltStreams(manager.get(), streams);
++		setCaptureMappings(streams, captureMs, timestamps);
++		for (auto& stream : streams)
++		{
++			stream->ResetScore(10u, false);
++		}
++		manager->SetExternallyManagedBitrate();
++		allocateMaxAlt(manager.get(), HighAvailableBitrate, NowMs);
++		processMaxAltPacket(manager.get(), packet.get(), MappedSsrc0, 1u, timestamps[0], true, 0u);
++
++		REQUIRE(manager->GetPreferredLayers() == RTC::ConsumerTypes::VideoLayers{ 0, 0 });
++		REQUIRE(manager->GetTargetLayers() == RTC::ConsumerTypes::VideoLayers{ 0, 0 });
++		REQUIRE(manager->GetCurrentSpatialLayer() == 0);
++		REQUIRE(manager->GetCurrentTemporalLayer() == 0);
++
++		manager->SetPreferredLayers({ 0, 1 });
++		allocateMaxAlt(manager.get(), HighAvailableBitrate, NowMs);
++
++		REQUIRE(manager->GetPreferredLayers() == RTC::ConsumerTypes::VideoLayers{ 0, 1 });
++		REQUIRE(manager->GetTargetLayers() == RTC::ConsumerTypes::VideoLayers{ 0, 1 });
++
++		const auto base = processMaxAltPacket(
++		  manager.get(), packet.get(), MappedSsrc0, 2u, timestamps[0] + 3000u, false, 0u);
++		const auto middle = processMaxAltPacket(
++		  manager.get(), packet.get(), MappedSsrc0, 3u, timestamps[0] + 6000u, false, 1u);
++
++		REQUIRE(!base.temporalLayerChanged);
++		REQUIRE(middle.temporalLayerChanged);
++		REQUIRE(manager->GetCurrentSpatialLayer() == 0);
++		REQUIRE(manager->GetCurrentTemporalLayer() == 1);
++	}
++}
++
++SCENARIO(
++	"SimulcastProducerStreamManager max-alt three-stream promotion blockers",
++  "[rtp][producerstreammanager][simulcast][layer-selection]")
++{
++	constexpr uint64_t LocalBaseMs{ 1000000u };
++	const std::array<uint64_t, 3> captureMs = { 1000000u, 1001000u, 1002000u };
++	const std::array<uint32_t, 3> timestamps = { 90000u, 180000u, 270000u };
++
++	SECTION("score-zero r2 cannot become the target")
++	{
++		uint64_t nowMs{ LocalBaseMs };
++		mocks::MockShared convictionShared([&nowMs]() { return nowMs; });
++		MockListener listener;
++		auto manager = createMaxAltManager(&listener, &convictionShared);
++		auto streams = createMaxAltStreams(&convictionShared);
++
++		wireMaxAltStreams(manager.get(), streams);
++		setCaptureMappings(streams, captureMs, timestamps);
++		streams[0]->ResetScore(10u, false);
++		streams[1]->ResetScore(10u, false);
++		streams[2]->ResetScore(0u, false);
++		manager->SetExternallyManagedBitrate();
++
++		const auto allocation = allocateMaxAlt(manager.get(), HighAvailableBitrate, nowMs);
++
++		REQUIRE(streams[2]->GetScore() == 0u);
++		REQUIRE(allocation.usedBitrate == MaxAltR1Bitrate);
++		REQUIRE(manager->GetTargetLayers().spatial == 1);
++	}
++
++	SECTION("missing r2 stream cannot become the target")
++	{
++		uint64_t nowMs{ LocalBaseMs };
++		mocks::MockShared convictionShared([&nowMs]() { return nowMs; });
++		MockListener listener;
++		auto manager = createMaxAltManager(&listener, &convictionShared);
++		auto streams = createMaxAltStreams(&convictionShared);
++
++		wireMaxAltStreams(manager.get(), streams, 2u);
++		setCaptureMappings(streams, captureMs, timestamps);
++		streams[0]->ResetScore(10u, false);
++		streams[1]->ResetScore(10u, false);
++		streams[2]->ResetScore(10u, false);
++		manager->SetExternallyManagedBitrate();
++
++		const auto allocation = allocateMaxAlt(manager.get(), HighAvailableBitrate, nowMs);
++
++		REQUIRE(allocation.usedBitrate == MaxAltR1Bitrate);
++		REQUIRE(manager->GetTargetLayers().spatial == 1);
++		REQUIRE(manager->GetProducerTargetRtpStream() == streams[1].get());
++	}
++
++	SECTION("r2 remains blocked when capture mapping never becomes available")
++	{
++		uint64_t nowMs{ LocalBaseMs };
++		mocks::MockShared convictionShared([&nowMs]() { return nowMs; });
++		MockListener listener;
++		auto manager = createMaxAltManager(&listener, &convictionShared);
++		auto streams = createMaxAltStreams(&convictionShared);
++
++		wireMaxAltStreams(manager.get(), streams);
++		streams[0]->SetCaptureMapping(captureMs[0], timestamps[0]);
++		streams[1]->SetCaptureMapping(captureMs[1], timestamps[1]);
++
++		for (auto& stream : streams)
++		{
++			stream->ResetScore(10u, false);
++		}
++
++		manager->SetExternallyManagedBitrate();
++		allocateMaxAlt(manager.get(), InitialAvailableBitrate, nowMs);
++
++		nowMs += 60000u;
++		const auto firstHighAllocation =
++		  allocateMaxAlt(manager.get(), HighAvailableBitrate, nowMs);
++		nowMs += 60000u;
++		const auto secondHighAllocation =
++		  allocateMaxAlt(manager.get(), HighAvailableBitrate, nowMs);
++
++		REQUIRE_FALSE(streams[2]->GetCaptureMapping().has_value());
++		REQUIRE(firstHighAllocation.usedBitrate == MaxAltR1Bitrate);
++		REQUIRE(secondHighAllocation.usedBitrate == MaxAltR1Bitrate);
++		REQUIRE(manager->GetTargetLayers().spatial == 1);
++	}
++
++	SECTION("r2 becomes eligible at the two-second active boundary")
++	{
++		uint64_t nowMs{ LocalBaseMs };
++		mocks::MockShared convictionShared([&nowMs]() { return nowMs; });
++		MockListener listener;
++		auto manager = createMaxAltManager(&listener, &convictionShared);
++		auto streams = createMaxAltStreams(&convictionShared);
++
++		wireMaxAltStreams(manager.get(), streams);
++		setCaptureMappings(streams, captureMs, timestamps);
++		streams[0]->ResetScore(10u, false);
++		streams[1]->ResetScore(10u, false);
++		streams[2]->ResetScore(0u, false);
++		manager->SetExternallyManagedBitrate();
++		allocateMaxAlt(manager.get(), InitialAvailableBitrate, nowMs);
++
++		nowMs += 3000u;
++		streams[2]->ResetScore(10u, false);
++		const auto r2ActiveAtMs = nowMs;
++		nowMs                  = r2ActiveAtMs + 1999u;
++
++		const auto guardedAllocation =
++		  allocateMaxAlt(manager.get(), HighAvailableBitrate, nowMs);
++
++		REQUIRE(streams[2]->GetActiveMs() == 1999u);
++		REQUIRE(guardedAllocation.usedBitrate == MaxAltR1Bitrate);
++		REQUIRE(manager->GetTargetLayers().spatial == 1);
++
++		nowMs = r2ActiveAtMs + 2000u;
++
++		const auto eligibleAllocation =
++		  allocateMaxAlt(manager.get(), HighAvailableBitrate, nowMs);
++
++		REQUIRE(streams[2]->GetActiveMs() == 2000u);
++		REQUIRE(eligibleAllocation.usedBitrate == MaxAltR2Bitrate);
++		REQUIRE(manager->GetTargetLayers().spatial == 2);
++	}
++}
+diff --git a/worker/meson.build b/worker/meson.build
+--- a/worker/meson.build
++++ b/worker/meson.build
+@@ -568,6 +568,7 @@ mediasoup_worker_test = executable(
+     'include',
+   ),
+   cpp_args: cpp_args,
++  link_args: host_machine.system() == 'windows' ? ['/STACK:8388608'] : [],
+ )
+ 
+ test(
+diff --git a/worker/src/RTC/RTP/RtpStreamSend.cpp b/worker/src/RTC/RTP/RtpStreamSend.cpp
+--- a/worker/src/RTC/RTP/RtpStreamSend.cpp
++++ b/worker/src/RTC/RTP/RtpStreamSend.cpp
+@@ -152,6 +152,16 @@ namespace RTC
+ 
+ 				this->nackPacketCount += item->CountRequestedPackets();
+ 
++				MS_DEBUG_TAG(
++				  rtx,
++				  "rtx-ledger nack ssrc:%" PRIu32 " pid:%" PRIu16 " blp:%" PRIu16 " head:%" PRIu16
++				  " extHead:%" PRIu32,
++				  GetSsrc(),
++				  item->GetPacketId(),
++				  item->GetLostPacketBitmask(),
++				  this->maxSeq,
++				  this->cycles + this->maxSeq);
++
+ 				FillRetransmissionContainer(item->GetPacketId(), item->GetLostPacketBitmask());
+ 
+ 				for (auto* item : RetransmissionContainer)
+@@ -205,6 +215,20 @@ namespace RTC
+ 						packet->RtxEncode(this->params.rtxPayloadType, this->params.rtxSsrc, this->rtxSeq);
+ 					}
+ 
++					MS_DEBUG_TAG(
++					  rtx,
++					  "rtx-ledger rtx ssrc:%" PRIu32 " seq:%" PRIu16 " origSeq:%" PRIu16 " ts:%" PRIu32
++					  " marker:%u sentTimes:%u hasRtx:%u rtxSeq:%" PRIu16 " head:%" PRIu16,
++					  item->ssrc,
++					  item->sequenceNumber,
++					  origSeq,
++					  item->timestamp,
++					  item->marker ? 1u : 0u,
++					  static_cast<unsigned>(item->sentTimes),
++					  HasRtx() ? 1u : 0u,
++					  this->rtxSeq,
++					  this->maxSeq);
++
+ 					// Retransmit the packet.
+ 					static_cast<RTP::RtpStreamSend::Listener*>(this->listener)
+ 					  ->OnRtpStreamRetransmitRtpPacket(this, packet);
+@@ -504,16 +528,22 @@ namespace RTC
+ 					// Packet not found.
+ 					if (!item)
+ 					{
+-						// Do nothing.
++						MS_DEBUG_TAG(
++						  rtx,
++						  "rtx-ledger miss ssrc:%" PRIu32 " seq:%" PRIu16,
++						  GetSsrc(),
++						  currentSeq);
+ 					}
+ 					// Don't resent the packet if it was resent in the last RTT ms.
+ 					else if (item->resentAtMs != 0u && nowMs - item->resentAtMs <= static_cast<uint64_t>(rtt))
+ 					{
+ 						MS_DEBUG_TAG(
+ 						  rtx,
+-						  "ignoring retransmission for a packet already resent in the last RTT ms "
+-						  "[seq:%" PRIu16 ", rtt:%" PRIu16 "]",
++						  "rtx-ledger suppressed ssrc:%" PRIu32 " seq:%" PRIu16 " sinceResentMs:%" PRIu64
++						  " rtt:%" PRIu16,
++						  GetSsrc(),
+ 						  item->sequenceNumber,
++						  nowMs - item->resentAtMs,
+ 						  rtt);
+ 					}
+ 					// Stored packet is valid for retransmission. Resend it.
+diff --git a/worker/src/RTC/SimulcastProducerStreamManager.cpp b/worker/src/RTC/SimulcastProducerStreamManager.cpp
+--- a/worker/src/RTC/SimulcastProducerStreamManager.cpp
++++ b/worker/src/RTC/SimulcastProducerStreamManager.cpp
+@@ -45,0 +46 @@
++		this->producerCaptureMappingsKnown.resize(this->consumableRtpEncodings.size(), false);
+@@ -106,0 +108 @@
++		this->producerCaptureMappingsKnown[spatialLayer] = false;
+@@ -120,0 +123 @@
++		this->producerCaptureMappingsKnown[spatialLayer] = false;
+@@ -172,21 +175,13 @@
+-		// If the capture instant of our RTP timestamp reference stream cannot be told
+-		// yet, do nothing since we know we won't be able to switch.
+-		auto* producerTsReferenceRtpStream = GetProducerTsReferenceRtpStream();
+-
+-		if (!producerTsReferenceRtpStream || !producerTsReferenceRtpStream->GetCaptureMapping().has_value())
+-		{
+-			return;
+-		}
+-
+-		// Other than the first Sender Report of each stream, the only one worth checking
+-		// layers upon is the one that makes the capture instant of the RTP timestamp
+-		// reference stream known, since other spatial layers may become switchable then.
+-		// NOTE: Doing it on every single Sender Report would ask the Transport to
+-		// redistribute its outgoing bitrate at the pace of the RTCP of the sender and we
+-		// don't want that.
+-		const bool tsReferenceCaptureMappingIsNew =
+-		  this->tsReferenceSpatialLayerWithCaptureMapping != this->tsReferenceSpatialLayer;
+-
+-		this->tsReferenceSpatialLayerWithCaptureMapping = this->tsReferenceSpatialLayer;
+-
+-		if (!first && !tsReferenceCaptureMappingIsNew)
++		bool captureMappingIsNew{ false };
++		for (size_t index{ 0u }; index < this->producerRtpStreams.size(); ++index)
++		{
++			const auto* stream = this->producerRtpStreams[index];
++			const bool mappingKnown = stream && stream->GetCaptureMapping().has_value();
++			if (mappingKnown && !this->producerCaptureMappingsKnown[index])
++			{
++				captureMappingIsNew = true;
++			}
++			this->producerCaptureMappingsKnown[index] = mappingKnown;
++		}
++
++		if (!first && !captureMappingIsNew)
+diff --git a/worker/include/RTC/SimulcastProducerStreamManager.hpp b/worker/include/RTC/SimulcastProducerStreamManager.hpp
+--- a/worker/include/RTC/SimulcastProducerStreamManager.hpp
++++ b/worker/include/RTC/SimulcastProducerStreamManager.hpp
+@@ -76,0 +77 @@
++		std::vector<bool> producerCaptureMappingsKnown;
+@@ -83,3 +83,0 @@
+-		// Spatial layer that was the RTP timestamp reference the last time its capture
+-		// instant was known upon a received Sender Report.
+-		int16_t tsReferenceSpatialLayerWithCaptureMapping{ -1 };
+diff --git a/worker/include/RTC/Consts.hpp b/worker/include/RTC/Consts.hpp
+--- a/worker/include/RTC/Consts.hpp
++++ b/worker/include/RTC/Consts.hpp
+@@ -23,6 +23,31 @@ namespace RTC
+ 		 */
+ 		constexpr size_t RtcpPacketMaxSize{ RTC::Consts::MtuSize - 40 - 20 - 148u };
+ 
++		/**
++		 * Largest RTP packet accepted from the network, measured as received (so
++		 * encrypted if SRTP is in use). Larger ones are discarded.
++		 */
++		constexpr size_t IncomingRtpPacketMaxSize{ 2048u };
++
++		/**
++		 * Largest RTP packet sent, measured as sent (so encrypted if SRTP is in
++		 * use). Received packets that could exceed this size once forwarded (RTX
++		 * encoding, SRTP) are discarded on arrival.
++		 */
++		constexpr size_t OutgoingRtpPacketMaxSize{ 2048u };
++
++		/**
++		 * Bytes that RTX encoding adds to a RTP packet (the original sequence
++		 * number).
++		 */
++		constexpr size_t RtxOverhead{ 2u };
++
++		/**
++		 * Most bytes that SRTP adds to a RTP packet when protecting it (the longest
++		 * authentication tag).
++		 */
++		constexpr size_t SrtpMaxOverhead{ 16u };
++
+ 		/**
+ 		 * Max length for a 1 byte RTP header extension.
+ 		 */
+diff --git a/worker/include/RTC/RTP/Packet.hpp b/worker/include/RTC/RTP/Packet.hpp
+--- a/worker/include/RTC/RTP/Packet.hpp
++++ b/worker/include/RTC/RTP/Packet.hpp
+@@ -500,10 +500,12 @@ namespace RTC
+ 			 *
+ 			 * @see RFC 8285.
+ 			 *
+-			 * @throw MediaSoupTypeError - If there is no space available for given
+-			 *   extensions or if given extensions are invalid/wrong.
++			 * @return `false` if the packet buffer has no room for given extensions,
++			 *   in which case the packet is not modified.
++			 *
++			 * @throw MediaSoupTypeError - If given extensions are invalid/wrong.
+ 			 */
+-			void SetExtensions(ExtensionsType type, const std::vector<Extension>& extensions);
++			[[nodiscard]] bool SetExtensions(ExtensionsType type, const std::vector<Extension>& extensions);
+ 
+ 			/**
+ 			 * Assign extension ids.
+diff --git a/worker/src/RTC/RTP/Packet.cpp b/worker/src/RTC/RTP/Packet.cpp
+--- a/worker/src/RTC/RTP/Packet.cpp
++++ b/worker/src/RTC/RTP/Packet.cpp
+@@ -554,17 +554,10 @@ namespace RTC
+ 			std::memmove(payload - headerExtensionLength, payload, payloadLength + paddingLength);
+ 		}
+ 
+-		void Packet::SetExtensions(ExtensionsType type, const std::vector<Extension>& extensions)
++		bool Packet::SetExtensions(ExtensionsType type, const std::vector<Extension>& extensions)
+ 		{
+ 			MS_TRACE();
+ 
+-			// Clear One-Byte and Two-Bytes extensions.
+-			std::fill(std::begin(this->oneByteExtensions), std::end(this->oneByteExtensions), -1);
+-			this->twoBytesExtensions.clear();
+-
+-			// Reset extension ids.
+-			this->headerExtensionIds = {};
+-
+ 			const auto hadHeaderExtension                 = HasHeaderExtension();
+ 			const auto previousHeaderExtensionValueLength = GetHeaderExtensionValueLength();
+ 
+@@ -574,15 +567,23 @@ namespace RTC
+ 			{
+ 				uint8_t highestId{ 0 };
+ 				uint8_t highestLen{ 0 };
++				// A One-Byte extension cannot have length 0, while a Two-Bytes one can.
++				bool hasZeroLength{ false };
+ 
+ 				for (const auto& extension : extensions)
+ 				{
+ 					highestId  = std::max(extension.id, highestId);
+ 					highestLen = std::max(extension.len, highestLen);
++
++					if (extension.len == 0)
++					{
++						hasZeroLength = true;
++					}
+ 				}
+ 
+-				type = highestId <= 14 && highestLen > 0 && highestLen <= 16 ? ExtensionsType::OneByte
+-				                                                             : ExtensionsType::TwoBytes;
++				type = highestId <= 14 && !hasZeroLength && highestLen > 0 && highestLen <= 16
++				         ? ExtensionsType::OneByte
++				         : ExtensionsType::TwoBytes;
+ 
+ 				MS_DEBUG_DEV(
+ 				  "using %" PRIu8 " byte(s) extensions [highestId:%" PRIu8 ", highestLen:%" PRIu8 "]",
+@@ -591,31 +592,6 @@ namespace RTC
+ 				  highestLen);
+ 			}
+ 
+-			// If One-Byte is requested and the packet already has One-Byte extensions,
+-			// keep the header extension id.
+-			if (type == ExtensionsType::OneByte && HasOneByteExtensions())
+-			{
+-				// Nothing to do.
+-			}
+-			// If Two-Bytes is requested and the packet already has Two-Bytes extensions,
+-			// keep the header extension id.
+-			else if (type == ExtensionsType::TwoBytes && HasTwoBytesExtensions())
+-			{
+-				// Nothing to do.
+-			}
+-			// Otherwise, if there is header extension of non matching type, modify its id.
+-			else if (hadHeaderExtension)
+-			{
+-				if (type == ExtensionsType::OneByte)
+-				{
+-					GetHeaderExtensionPointer()->id = htons(0xBEDE);
+-				}
+-				else if (type == ExtensionsType::TwoBytes)
+-				{
+-					GetHeaderExtensionPointer()->id = htons(0b0001000000000000);
+-				}
+-			}
+-
+ 			// Calculate total length required for all extensions (with padding if needed).
+ 			size_t extensionsLength{ 0 };
+ 
+@@ -669,15 +645,56 @@ namespace RTC
+ 
+ 			// Calculate the number of bytes to shift (may be negative if the packet
+ 			// already had header extension).
+-			int16_t shift{ 0 };
++			// NOTE: Must be signed (the shift is negative when the packet shrinks)
++			// and wide enough for any header extension size.
++			int64_t shift{ 0 };
+ 
+ 			if (hadHeaderExtension)
+ 			{
+-				shift = static_cast<int16_t>(paddedExtensionsLength - previousHeaderExtensionValueLength);
++				shift = static_cast<int64_t>(paddedExtensionsLength) -
++				        static_cast<int64_t>(previousHeaderExtensionValueLength);
+ 			}
+ 			else
+ 			{
+-				shift = 4 + static_cast<int16_t>(paddedExtensionsLength);
++				shift = 4 + static_cast<int64_t>(paddedExtensionsLength);
++			}
++
++			// Check that the packet fits in its buffer before modifying anything.
++			if (static_cast<int64_t>(GetLength()) + shift > static_cast<int64_t>(GetBufferLength()))
++			{
++				return false;
++			}
++
++			// Clear One-Byte and Two-Bytes extensions.
++			std::fill(std::begin(this->oneByteExtensions), std::end(this->oneByteExtensions), -1);
++			this->twoBytesExtensions.clear();
++
++			// Reset extension ids.
++			this->headerExtensionIds = {};
++
++			// If One-Byte is requested and the packet already has One-Byte extensions,
++			// keep the header extension id.
++			if (type == ExtensionsType::OneByte && HasOneByteExtensions())
++			{
++				// Nothing to do.
++			}
++			// If Two-Bytes is requested and the packet already has Two-Bytes extensions,
++			// keep the header extension id.
++			else if (type == ExtensionsType::TwoBytes && HasTwoBytesExtensions())
++			{
++				// Nothing to do.
++			}
++			// Otherwise, if there is header extension of non matching type, modify its id.
++			else if (hadHeaderExtension)
++			{
++				if (type == ExtensionsType::OneByte)
++				{
++					GetHeaderExtensionPointer()->id = htons(0xBEDE);
++				}
++				else if (type == ExtensionsType::TwoBytes)
++				{
++					GetHeaderExtensionPointer()->id = htons(0b0001000000000000);
++				}
+ 			}
+ 
+ 			auto* payload            = GetPayloadPointer();
+@@ -844,6 +861,8 @@ namespace RTC
+ 					}
+ 				}
+ 			}
++
++			return true;
+ 		}
+ 
+ 		void Packet::AssignExtensionIds(RTP::HeaderExtensionIds& headerExtensionIds)
+@@ -1414,6 +1433,11 @@ namespace RTC
+ 				SetPaddingLength(0);
+ 			}
+ 
++			// NOTE: Get the payload length before increasing the packet length,
++			// otherwise the 2 bytes of the original sequence number would be
++			// counted as payload and moved beyond the new end of the packet.
++			const auto payloadLength = GetPayloadLength();
++
+ 			// Update packet length.
+ 			// NOTE: This throws if given length is higher than buffer length.
+ 			SetLength(GetLength() + 2);
+@@ -1424,8 +1448,7 @@ namespace RTC
+ 			// Rewrite the SSRC.
+ 			SetSsrc(ssrc);
+ 
+-			auto* payload            = GetPayloadPointer();
+-			const auto payloadLength = GetPayloadLength();
++			auto* payload = GetPayloadPointer();
+ 
+ 			// Write the original sequence number at the begining of the payload.
+ 			std::memmove(payload + 2, payload, payloadLength);
+diff --git a/worker/src/RTC/PlainTransport.cpp b/worker/src/RTC/PlainTransport.cpp
+--- a/worker/src/RTC/PlainTransport.cpp
++++ b/worker/src/RTC/PlainTransport.cpp
+@@ -4,6 +4,7 @@
+ #include "RTC/PlainTransport.hpp"
+ #include "Logger.hpp"
+ #include "MediaSoupErrors.hpp"
++#include "RTC/Consts.hpp"
+ #include "RTC/PortManager.hpp"
+ #include "RTC/SCTP/packet/Packet.hpp"
+ #include "Settings.hpp"
+@@ -989,6 +990,17 @@ namespace RTC
+ 	{
+ 		MS_TRACE();
+ 
++		if (len > RTC::Consts::IncomingRtpPacketMaxSize)
++		{
++			MS_WARN_TAG(
++			  rtp,
++			  "ignoring RTP packet exceeding maximum size [len:%zu, max len:%zu]",
++			  len,
++			  RTC::Consts::IncomingRtpPacketMaxSize);
++
++			return;
++		}
++
+ 		if (HasSrtp() && !IsSrtpReady())
+ 		{
+ 			return;
+diff --git a/worker/src/RTC/PipeTransport.cpp b/worker/src/RTC/PipeTransport.cpp
+--- a/worker/src/RTC/PipeTransport.cpp
++++ b/worker/src/RTC/PipeTransport.cpp
+@@ -4,6 +4,7 @@
+ #include "RTC/PipeTransport.hpp"
+ #include "Logger.hpp"
+ #include "MediaSoupErrors.hpp"
++#include "RTC/Consts.hpp"
+ #include "RTC/PortManager.hpp"
+ #include "RTC/SCTP/packet/Packet.hpp"
+ #include "Settings.hpp"
+@@ -665,6 +666,17 @@ namespace RTC
+ 	{
+ 		MS_TRACE();
+ 
++		if (len > RTC::Consts::IncomingRtpPacketMaxSize)
++		{
++			MS_WARN_TAG(
++			  rtp,
++			  "ignoring RTP packet exceeding maximum size [len:%zu, max len:%zu]",
++			  len,
++			  RTC::Consts::IncomingRtpPacketMaxSize);
++
++			return;
++		}
++
+ 		if (!IsConnected())
+ 		{
+ 			return;
+diff --git a/worker/test/src/RTC/RTP/TestPacket.cpp b/worker/test/src/RTC/RTP/TestPacket.cpp
+--- a/worker/test/src/RTC/RTP/TestPacket.cpp
++++ b/worker/test/src/RTC/RTP/TestPacket.cpp
+@@ -6,8 +6,9 @@
+ #include "test/include/RTC/RTP/rtpCommon.hpp"
+ #include "test/include/testHelpers.hpp"
+ #include <catch2/catch_test_macros.hpp>
+-#include <cstring> // std::memset()
++#include <cstring> // std::memcmp(), std::memcpy(), std::memset()
+ #include <string>
++#include <vector>
+ 
+ SCENARIO("RTP Packet", "[serializable][rtp][packet]")
+ {
+@@ -1111,7 +1112,7 @@ SCENARIO("RTP Packet", "[serializable][rtp][packet]")
+ 		  /*value*/ rtpCommon::DataBuffer + 3);
+ 
+ 		// Add One-Byte extensions.
+-		packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::OneByte, extensions);
++		REQUIRE(packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::OneByte, extensions) == true);
+ 
+ 		packet->SetPayload(rtpCommon::DataBuffer, 10);
+ 		packet->PadTo4Bytes(); // payload + padding = 12.
+@@ -1392,7 +1393,7 @@ SCENARIO("RTP Packet", "[serializable][rtp][packet]")
+ 		REQUIRE(packet->IsPaddedTo4Bytes() == true);
+ 
+ 		// Add Two-Bytes extensions.
+-		packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::TwoBytes, extensions);
++		REQUIRE(packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::TwoBytes, extensions) == true);
+ 
+ 		CHECK_RTP_PACKET(
+ 		  /*packet*/ packet.get(),
+@@ -1453,7 +1454,7 @@ SCENARIO("RTP Packet", "[serializable][rtp][packet]")
+ 		    { RTC::RtpHeaderExtensionUri::Type::MID,           1,  1,  rtpCommon::DataBuffer },
+ 		    { RTC::RtpHeaderExtensionUri::Type::RTP_STREAM_ID, 14, 16, rtpCommon::DataBuffer }
+     });
+-		packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::Auto, extensions);
++		REQUIRE(packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::Auto, extensions) == true);
+ 		REQUIRE(packet->HasOneByteExtensions());
+ 
+ 		// Requires Two-Bytes type extensions due to id > 14.
+@@ -1461,7 +1462,7 @@ SCENARIO("RTP Packet", "[serializable][rtp][packet]")
+ 		  {
+ 		    { RTC::RtpHeaderExtensionUri::Type::ABS_SEND_TIME, 15, 2, rtpCommon::DataBuffer }
+     });
+-		packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::Auto, extensions);
++		REQUIRE(packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::Auto, extensions) == true);
+ 		REQUIRE(packet->HasTwoBytesExtensions());
+ 
+ 		// Requires Two-Bytes type extensions due to length 0.
+@@ -1469,7 +1470,7 @@ SCENARIO("RTP Packet", "[serializable][rtp][packet]")
+ 		  {
+ 		    { RTC::RtpHeaderExtensionUri::Type::REPAIRED_RTP_STREAM_ID, 1, 0, rtpCommon::DataBuffer }
+     });
+-		packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::Auto, extensions);
++		REQUIRE(packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::Auto, extensions) == true);
+ 		REQUIRE(packet->HasTwoBytesExtensions());
+ 
+ 		// Requires Two-Bytes type extensions due to length > 16.
+@@ -1477,7 +1478,7 @@ SCENARIO("RTP Packet", "[serializable][rtp][packet]")
+ 		  {
+ 		    { RTC::RtpHeaderExtensionUri::Type::TIME_OFFSET, 1, 17, rtpCommon::DataBuffer }
+     });
+-		packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::Auto, extensions);
++		REQUIRE(packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::Auto, extensions) == true);
+ 		REQUIRE(packet->HasTwoBytesExtensions());
+ 	}
+ 
+@@ -1529,7 +1530,7 @@ SCENARIO("RTP Packet", "[serializable][rtp][packet]")
+ 		);
+ 		// clang-format on
+ 
+-		packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::OneByte, extensions);
++		REQUIRE(packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::OneByte, extensions) == true);
+ 
+ 		REQUIRE(packet->HasOneByteExtensions());
+ 
+@@ -1862,7 +1863,7 @@ SCENARIO("RTP Packet", "[serializable][rtp][packet]")
+ 		    { RTC::RtpHeaderExtensionUri::Type::TRANSPORT_WIDE_CC_01, 3, 3, extension3 }
+     });
+ 
+-		packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::OneByte, extensions);
++		REQUIRE(packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::OneByte, extensions) == true);
+ 
+ 		CHECK_RTP_PACKET(
+ 		  /*packet*/ packet.get(),
+@@ -2228,3 +2229,199 @@ SCENARIO("RTP Packet", "[serializable][rtp][packet]")
+ 		packet->SetBufferReleasedListener(nullptr);
+ 	}
+ }
++
++SCENARIO("RTP Packet ingress hardening", "[rtp-ingress-hardening]")
++{
++	rtpCommon::ResetBuffers();
++
++	SECTION("Packet::SetExtensions() with ExtensionsType::Auto accepts a zero length extension")
++	{
++		// A received packet with a Two-Bytes header extension holding a single
++		// extension (id 2) whose value has length 0, which RFC 8285 allows.
++		// clang-format off
++		alignas(4) const uint8_t receivedBuffer[] =
++		{
++			0x90, 0x6F, 0x00, 0x01, // Version 2, extension flag set, payload type 111, sequence number 1.
++			0x00, 0x00, 0x00, 0x01, // Timestamp.
++			0x00, 0x00, 0x00, 0x01, // SSRC.
++			0x10, 0x00, 0x00, 0x01, // Two-Bytes header extension, length 1 (4 bytes).
++			0x02, 0x00, 0x00, 0x00, // Extension id 2 with length 0, then padding.
++			0x11, 0x22, 0x33, 0x44  // Payload.
++		};
++		// clang-format on
++
++		std::memcpy(rtpCommon::FactoryBuffer, receivedBuffer, sizeof(receivedBuffer));
++
++		std::unique_ptr<RTC::RTP::Packet> packet{ RTC::RTP::Packet::Parse(
++			rtpCommon::FactoryBuffer, sizeof(receivedBuffer), sizeof(rtpCommon::FactoryBuffer)) };
++
++		REQUIRE(packet);
++		REQUIRE(packet->HasTwoBytesExtensions() == true);
++
++		uint8_t extenLen;
++		const uint8_t* const extenValue = packet->GetExtensionValue(2, extenLen);
++
++		REQUIRE(extenValue);
++		REQUIRE(extenLen == 0);
++
++		// Rewrite the extensions as a Producer does on every received packet: a MID
++		// plus the received extension, copied as it came. A One-Byte extension
++		// cannot have length 0, so this must use Two-Bytes extensions.
++		uint8_t mid[]{ 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h' };
++		uint8_t audioLevel[16];
++		std::vector<RTC::RTP::Packet::Extension> extensions;
++
++		std::memcpy(audioLevel, extenValue, extenLen);
++
++		extensions.emplace_back(RTC::RtpHeaderExtensionUri::Type::MID, 1, sizeof(mid), mid);
++		extensions.emplace_back(
++		  RTC::RtpHeaderExtensionUri::Type::SSRC_AUDIO_LEVEL, 2, extenLen, audioLevel);
++
++		REQUIRE(packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::Auto, extensions) == true);
++
++		REQUIRE(packet->HasTwoBytesExtensions() == true);
++		REQUIRE(packet->HasExtension(1) == true);
++		REQUIRE(packet->HasExtension(2) == true);
++		REQUIRE(packet->GetExtensionValue(2, extenLen) != nullptr);
++		REQUIRE(extenLen == 0);
++		REQUIRE(packet->GetPayloadLength() == 4);
++	}
++
++	SECTION("Packet::SetExtensions() fails without modifying the packet if it does not fit")
++	{
++		std::vector<RTC::RTP::Packet::Extension> extensions;
++
++		extensions.emplace_back(RTC::RtpHeaderExtensionUri::Type::MID, 1, 4, rtpCommon::DataBuffer);
++
++		// 12 (fixed header) + 10 (payload) = 22 bytes. Setting the extensions needs
++		// 12 more: 4 (ext header) + 8 (one 5-byte One-Byte element padded to 4).
++		// So a buffer of 33 bytes is one byte short.
++		std::unique_ptr<RTC::RTP::Packet> packet{ RTC::RTP::Packet::Factory(rtpCommon::FactoryBuffer, 33) };
++
++		packet->SetPayload(rtpCommon::DataBuffer, 10);
++
++		REQUIRE(packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::OneByte, extensions) == false);
++
++		REQUIRE(packet->GetLength() == 22);
++		REQUIRE(packet->HasHeaderExtension() == false);
++		REQUIRE(
++		  helpers::areBuffersEqual(
++		    packet->GetPayload(), packet->GetPayloadLength(), rtpCommon::DataBuffer, 10) == true);
++
++		// A buffer of 34 bytes is exactly what it needs.
++		packet.reset(RTC::RTP::Packet::Factory(rtpCommon::FactoryBuffer, 34));
++
++		packet->SetPayload(rtpCommon::DataBuffer, 10);
++
++		REQUIRE(packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::OneByte, extensions) == true);
++
++		REQUIRE(packet->GetLength() == 34);
++		REQUIRE(packet->HasOneByteExtensions() == true);
++		REQUIRE(packet->HasExtension(1) == true);
++
++		// Two Two-Bytes elements of 6 bytes take 12 bytes, 4 more than the current
++		// header extension value, so they do not fit and the One-Byte extensions
++		// already in the packet must remain untouched.
++		extensions.emplace_back(
++		  RTC::RtpHeaderExtensionUri::Type::RTP_STREAM_ID, 2, 4, rtpCommon::DataBuffer + 4);
++
++		REQUIRE(packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::TwoBytes, extensions) == false);
++
++		REQUIRE(packet->GetLength() == 34);
++		REQUIRE(packet->HasOneByteExtensions() == true);
++		REQUIRE(packet->HasTwoBytesExtensions() == false);
++		REQUIRE(packet->HasExtension(1) == true);
++		REQUIRE(packet->HasExtension(2) == false);
++
++		uint8_t extensionLen;
++		const uint8_t* const extensionValue = packet->GetExtensionValue(1, extensionLen);
++
++		REQUIRE(extensionLen == 4);
++		REQUIRE(helpers::areBuffersEqual(extensionValue, extensionLen, rtpCommon::DataBuffer, 4) == true);
++		REQUIRE(
++		  helpers::areBuffersEqual(
++		    packet->GetPayload(), packet->GetPayloadLength(), rtpCommon::DataBuffer, 10) == true);
++	}
++
++	SECTION("Packet::SetExtensions() does not truncate the payload shift")
++	{
++		// A received packet whose header extension is larger than 32 KB, re-written
++		// with a small extension set (as Producer::MangleRtpPacket() does on every
++		// inbound packet), must shrink correctly. Storing the shift in an int16_t
++		// wraps the (large negative) size delta to a large positive value.
++		constexpr size_t ExtensionValueLength{ 40000 };
++		constexpr size_t PayloadLength{ 8 };
++		constexpr size_t PacketLength{ 12 + 4 + ExtensionValueLength + PayloadLength };
++
++		auto* buffer = rtpCommon::FactoryBuffer;
++
++		buffer[0] = 0b10010000; // Version 2, extension flag set.
++		buffer[1] = 0b00000000; // Payload type 0, no marker.
++		buffer[2] = 0x00;
++		buffer[3] = 0x01;                                       // Sequence number.
++		buffer[8] = buffer[9] = buffer[10] = buffer[11] = 0x01; // SSRC.
++
++		// One-Byte header extension profile (0xBEDE) and its length in 32-bit words,
++		// with an all-padding (zeroed) value.
++		Utils::Byte::Set2Bytes(buffer, 12, 0xBEDE);
++		Utils::Byte::Set2Bytes(buffer, 14, static_cast<uint16_t>(ExtensionValueLength / 4));
++		std::memset(buffer + 16, 0, ExtensionValueLength);
++
++		RTC::RTP::Packet* parsedPacket =
++		  RTC::RTP::Packet::Parse(buffer, PacketLength, sizeof(rtpCommon::FactoryBuffer));
++
++		std::unique_ptr<RTC::RTP::Packet> packet{ parsedPacket };
++
++		REQUIRE(packet);
++		REQUIRE(packet->HasOneByteExtensions());
++
++		uint8_t value[4] = {};
++		std::vector<RTC::RTP::Packet::Extension> extensions;
++
++		extensions.emplace_back(RTC::RtpHeaderExtensionUri::Type::MID, 1, 4, value);
++		extensions.emplace_back(RTC::RtpHeaderExtensionUri::Type::RTP_STREAM_ID, 2, 4, value);
++
++		// Must shrink the packet.
++		REQUIRE(packet->SetExtensions(RTC::RTP::Packet::ExtensionsType::OneByte, extensions) == true);
++
++		// New length: 12 (fixed header) + 4 (ext header) + 12 (two 5-byte One-Byte
++		// elements padded to 4) + 8 (payload) = 36.
++		REQUIRE((packet->GetLength() == 36));
++	}
++
++	SECTION("Packet::RtxEncode() does not write beyond the new packet length")
++	{
++		std::unique_ptr<RTC::RTP::Packet> packet{ RTC::RTP::Packet::Factory(
++			rtpCommon::FactoryBuffer, sizeof(rtpCommon::FactoryBuffer)) };
++
++		// clang-format off
++		uint8_t payload[] =
++		{
++			0x11, 0x22, 0x33, 0x44,
++			0x55, 0x66, 0x77, 0x88,
++			0x99, 0xAA
++		};
++		// clang-format on
++
++		packet->SetPayload(payload, 10);
++
++		const auto length = packet->GetLength();
++
++		REQUIRE(length == RTC::RTP::Packet::FixedHeaderMinLength + 10);
++
++		// Bytes that will belong to the packet once RTX encoded, and canary bytes
++		// right after them.
++		rtpCommon::FactoryBuffer[length]     = 0x55;
++		rtpCommon::FactoryBuffer[length + 1] = 0x55;
++		rtpCommon::FactoryBuffer[length + 2] = 0xEE;
++		rtpCommon::FactoryBuffer[length + 3] = 0xEE;
++
++		packet->RtxEncode(/*payloadType*/ 111, /*ssrc*/ 999999, /*seq*/ 666);
++
++		REQUIRE(packet->GetLength() == length + 2);
++		REQUIRE(packet->GetPayloadLength() == 12);
++		REQUIRE(rtpCommon::FactoryBuffer[length + 2] == 0xEE);
++		REQUIRE(rtpCommon::FactoryBuffer[length + 3] == 0xEE);
++		REQUIRE(std::memcmp(packet->GetPayload() + 2, payload, 10) == 0);
++	}
++}

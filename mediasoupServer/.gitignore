@@ -1,0 +1,14 @@
+.env
+*.sqlite
+*.sqlite3
+*.db
+data/
+first-admin.txt
+certs/
+logs/
+node_modules/
+coverage/
+coverage-history/
+coverage-reports/
+.nyc_output/
+*.lcov

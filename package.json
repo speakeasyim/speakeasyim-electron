@@ -1,0 +1,81 @@
+{
+  "name": "speakeasy-im",
+  "version": "0.0.1",
+  "description": "speakeasy-im",
+  "main": "main.js",
+  "speakeasyInstallIdentity": "release",
+  "scripts": {
+    "start": "npm run dev",
+    "dev": "node scripts/runtime/launch-product-electron.js .",
+    "build": "node scripts/release/run-local-client-build.js",
+    "prebuild": "npm run build:icons",
+    "build:icons": "node scripts/generate-app-icons.js",
+    "build:dtln-wasm": "node scripts/dtln-wasm/build.mjs --repetitions=2 --install",
+    "rebuild": "electron-rebuild -f -w better-sqlite3",
+    "postinstall": "electron-builder install-app-deps",
+    "build:client:win": "node scripts/release/run-client-update-release.js --platform=win32-x64 --mode=production --identity=release",
+    "build:client:linux": "node scripts/release/run-client-update-release.js --platform=linux-x64 --mode=production --identity=release",
+    "build:self-host:linux": "node scripts/self-host/build-linux-package.mjs",
+    "build:self-host:windows": "node scripts/self-host/build-self-host-windows-installer.mjs --stage-output-root=dist/self-host-windows/staged --installer-output-root=dist/self-host-windows --compile",
+    "native:capture:win": "bash captureExtensionBuild/build-windows-from-wsl.sh",
+    "native:capture:linux": "cd native/linux_media && npm run build",
+    "native:ptt:linux": "cd native/linux_ptt && npm run build",
+    "native:sender:win": "bash native/mediasoup_sender/build-windows-from-wsl.sh && node scripts/release/build-native-sender-exe.js",
+    "native:sender:exe": "node scripts/release/build-native-sender-exe.js",
+    "native:sender:linux": "cd native/mediasoup_sender && npm run build:linux",
+    "native:sender:linux:setup": "cd native/mediasoup_sender && node scripts/setup-linux-deps.js",
+    "native:sender:linux:import-deps": "cd native/mediasoup_sender && npm run import-deps:linux --",
+    "native:sender:linux:validate": "cd native/mediasoup_sender && npm run validate:linux-runtime",
+    "native:e2ee-wasm:linux": "node native/e2ee_mls/build-wasm-linux.js build",
+    "native:e2ee-wasm:win": "bash native/e2ee_mls/build-wasm-from-wsl.sh build",
+    "linux-media:deps:apt": "node scripts/linux-media-deps.js apt",
+    "linux-media:deps:rpm": "node scripts/linux-media-deps.js rpm",
+    "update:signing-key": "node scripts/release/update-signing-key.js",
+    "notices": "node scripts/release/third-party-notices.mjs"
+  },
+  "build": {
+    "appId": "im.speakeasy.client",
+    "productName": "speakeasy-im",
+    "icon": "build/icons/icon",
+    "generateUpdatesFilesForAllChannels": false,
+    "win": {
+      "icon": "build/icons/icon.ico",
+      "executableName": "speakeasyim",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "shortcutName": "Speakeasy IM",
+      "uninstallDisplayName": "Speakeasy IM",
+      "installerIcon": "build/icons/icon.ico",
+      "uninstallerIcon": "build/icons/icon.ico",
+      "installerHeaderIcon": "build/icons/icon.ico"
+    },
+    "linux": {
+      "icon": "build/icons"
+    }
+  },
+  "author": "Speakeasy IM",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": "24.22.3"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.11.1",
+    "dotenv": "^17.4.2",
+    "electron-log": "^5.4.4",
+    "electron-squirrel-startup": "1.0.1",
+    "electron-updater": "6.8.11",
+    "electron-util": "^0.18.1"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "4.2.1",
+    "cmake-js": "8.0.0",
+    "electron": "43.8.13",
+    "electron-builder": "26.18.0",
+    "electron-reloader": "^1.2.3",
+    "esbuild": "0.27.3",
+    "postject": "1.0.0-alpha.6"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "profileId": "linux-self-host-runtime-profile",
+  "sharedRuntimeContractId": "speakeasy-self-host-packaged-runtime",
+  "bootstrapContractId": "speakeasy-self-host-bootstrap",
+  "platform": "linux",
+  "paths": {
+    "INSTALL_ROOT": "/opt/speakeasy-self-host",
+    "APP_ROOT": "<INSTALL_ROOT>/app",
+    "DATA_ROOT": "/var/lib/speakeasy-self-host",
+    "CONFIG_ROOT": "<DATA_ROOT>/config",
+    "LOG_ROOT": "<DATA_ROOT>/logs",
+    "CERT_ROOT": "<DATA_ROOT>/certs",
+    "DATABASE_ROOT": "<DATA_ROOT>/database",
+    "SERVICE_ROOT": "<DATA_ROOT>/service"
+  },
+  "runtime": {
+    "nodeExecutableRelativePath": "runtime/node/bin/node"
+  },
+  "service": {
+    "name": "speakeasy-self-host.service",
+    "manager": "systemd",
+    "startMode": "enabled"
+  },
+  "installerShape": {
+    "primaryArtifact": "linux package or install script that preserves the shared contract",
+    "secondaryArtifacts": [
+      "service unit",
+      "first-run bootstrap entrypoint",
+      "packaged server payload"
+    ]
+  }
+}

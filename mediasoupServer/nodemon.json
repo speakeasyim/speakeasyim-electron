@@ -1,0 +1,10 @@
+{
+  "watch": ["*.js", "lib/**/*.js", "routes/**/*.js", "scripts/**/*.js"],
+  "ext": "js,json",
+  "ignore": ["node_modules/**", "logs/**", "coverage/**", "*.test.js", "tests/**", "**/*.txt", "**/*.md", "*.log", "**/*.log"],
+  "exec": "node",
+  "env": {
+    "NODE_ENV": "development"
+  },
+  "verbose": true
+}

@@ -1,0 +1,58 @@
+/* Flat theme overrides */
+
+:root[data-theme-variant="flat"] {
+    --accent-gradient-start: var(--primary-color);
+    --accent-gradient-mid: var(--primary-color);
+    --accent-gradient-end: var(--primary-color);
+    --accent-gradient: linear-gradient(90deg, var(--primary-color), var(--primary-color));
+    --shell-bg: var(--bg-primary, var(--bg-color));
+    --header-bg: var(--bg-secondary, var(--fieldset-bg, var(--bg-color)));
+    --sidebar-panel-bg: var(--bg-secondary, var(--fieldset-bg, var(--bg-color)));
+    --chat-panel-bg: var(--bg-primary, var(--bg-color));
+    --messages-bg: var(--bg-primary, var(--bg-color));
+    --accent-weak-bg: color-mix(in srgb, var(--primary-color) 14%, var(--bg-secondary, var(--fieldset-bg, var(--bg-color))));
+    --own-message-bg: transparent;
+    --own-message-gradient: none;
+    --own-message-border: transparent;
+    --own-message-shadow: none;
+}
+
+:root[data-theme-variant="flat"] body {
+    background: var(--shell-bg);
+}
+
+:root[data-theme-variant="flat"] .new-messages-indicator {
+    background: var(--primary-color);
+    box-shadow: none;
+}
+
+:root[data-theme-variant="flat"] .tab-button.active {
+    background-image: none;
+    border-color: var(--tab-active-border);
+}
+
+:root[data-theme-variant="flat"] .channel-item.active {
+    background-image: none;
+    background: color-mix(in srgb, var(--accent-weak-bg) 90%, transparent);
+    border: 1px solid color-mix(in srgb, var(--primary-color) 32%, var(--border-color));
+    border-inline-start: 3px solid var(--primary-color);
+    box-shadow: none;
+}
+
+:root[data-theme-variant="flat"] .chat-header {
+    background: var(--header-bg);
+}
+
+:root[data-theme-variant="flat"] .message-item.own-message .message-content {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+}
+
+:root[data-theme-variant="flat"] .message-input-container {
+    background: var(--input-bg);
+}
+
+:root[data-theme-variant="flat"] #settingsProfileSection .user-avatar {
+    background: var(--primary-color);
+}

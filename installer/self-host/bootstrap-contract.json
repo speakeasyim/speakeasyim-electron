@@ -1,0 +1,253 @@
+{
+  "schemaVersion": 1,
+  "contractId": "speakeasy-self-host-bootstrap",
+  "sharedRuntimeContractId": "speakeasy-self-host-packaged-runtime",
+  "requiredInputs": [
+    {
+      "id": "publicHostname",
+      "type": "fqdn",
+      "description": "Single canonical public hostname used by DDNS, HTTPS, Better Auth, CORS, and mediasoup announced address."
+    },
+    {
+      "id": "adminEmail",
+      "type": "email",
+      "description": "Bootstrap administrator identity for first-run setup."
+    },
+    {
+      "id": "acmeEmail",
+      "type": "email",
+      "description": "Certificate management contact email for public TLS."
+    },
+    {
+      "id": "ddns.mode",
+      "type": "enum",
+      "allowedValues": [
+        "managed-provider",
+        "bring-your-own-domain"
+      ],
+      "description": "Determines whether bootstrap manages dynamic DNS or only verifies an externally managed domain."
+    },
+    {
+      "id": "router.autoMapRequested",
+      "type": "boolean",
+      "description": "Indicates whether automatic router mapping should be attempted where supported."
+    },
+    {
+      "id": "database.type",
+      "type": "enum",
+      "allowedValues": [
+        "sqlite",
+        "postgres"
+      ],
+      "description": "Selects local SQLite for normal single-machine installs or PostgreSQL for advanced installs."
+    }
+  ],
+  "conditionalInputs": [
+    {
+      "when": "ddns.mode == managed-provider",
+      "required": [
+        "ddns.provider",
+        "ddns.credentialRef"
+      ],
+      "description": "Managed DuckDNS, dynv6, Cloudflare and deSEC installs require a provider token from the selected provider portal."
+    },
+    {
+      "when": "database.type == postgres",
+      "required": [
+        "postgres.host",
+        "postgres.port",
+        "postgres.database",
+        "postgres.user",
+        "postgres.passwordRef"
+      ],
+      "description": "Advanced PostgreSQL installs require a reachable server and credentials. The runtime writes DATABASE_URL plus PG* environment values."
+    },
+    {
+      "when": "platform == windows",
+      "required": [
+        "windows.installRoot",
+        "windows.dataRoot"
+      ],
+      "description": "Windows installer is expected to resolve these automatically but they remain part of the contract."
+    },
+    {
+      "when": "platform == linux",
+      "required": [
+        "linux.installRoot",
+        "linux.dataRoot",
+        "linux.dataRoot"
+      ],
+      "description": "Linux packaging must preserve the same single-root runtime layout and contract as Windows."
+    }
+  ],
+  "persistedOutputs": [
+    {
+      "id": "server-env",
+      "path": "<CONFIG_ROOT>/server.env",
+      "format": "dotenv",
+      "requiredKeys": [
+        "DOMAIN",
+        "BETTER_AUTH_URL",
+        "CLIENT_ORIGIN",
+        "MEDIASOUP_ANNOUNCED_IP",
+        "USE_INTERNAL_TLS",
+        "FASTIFY_LISTEN_PORT",
+        "DB_TYPE",
+        "HTTPS_CERT_FULLCHAIN",
+        "HTTPS_CERT_PRIVKEY"
+      ],
+      "conditionalKeys": [
+        {
+          "when": "DB_TYPE == sqlite",
+          "keys": [
+            "SQLITE_PATH"
+          ]
+        },
+        {
+          "when": "DB_TYPE == postgres",
+          "keys": [
+            "DATABASE_URL",
+            "PGHOST",
+            "PGPORT",
+            "PGUSER",
+            "PGPASSWORD",
+            "PGDATABASE"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bootstrap-state",
+      "path": "<CONFIG_ROOT>/bootstrap-state.json",
+      "format": "json",
+      "requiredFields": [
+        "schemaVersion",
+        "contractId",
+        "platform",
+        "publicHostname",
+        "bootstrapStatus",
+        "lastCompletedStep",
+        "pendingBlockers"
+      ]
+    },
+    {
+      "id": "ddns-state",
+      "path": "<CONFIG_ROOT>/ddns-state.json",
+      "format": "json",
+      "requiredFields": [
+        "mode",
+        "provider",
+        "hostname",
+        "lastKnownPublicIp",
+        "lastSuccessfulUpdateAt"
+      ]
+    },
+    {
+      "id": "tls-state",
+      "path": "<CONFIG_ROOT>/tls-state.json",
+      "format": "json",
+      "requiredFields": [
+        "mode",
+        "hostname",
+        "certificatePath",
+        "privateKeyPath",
+        "lastProvisionedAt",
+        "lastRenewalAttemptAt"
+      ]
+    }
+  ],
+  "derivedRuntimeEnv": [
+    {
+      "envKey": "DOMAIN",
+      "from": "publicHostname"
+    },
+    {
+      "envKey": "BETTER_AUTH_URL",
+      "from": "https://<publicHostname>[:<effectivePublicHttpsPort>]"
+    },
+    {
+      "envKey": "CLIENT_ORIGIN",
+      "from": "https://<publicHostname>[:<effectivePublicHttpsPort>]"
+    },
+    {
+      "envKey": "MEDIASOUP_ANNOUNCED_IP",
+      "from": "publicHostname"
+    },
+    {
+      "envKey": "USE_INTERNAL_TLS",
+      "from": "literal:true"
+    },
+    {
+      "envKey": "FASTIFY_LISTEN_PORT",
+      "from": "selectedLocalHttpsPort"
+    },
+    {
+      "envKey": "SELFHOST_PUBLIC_HTTPS_PORT",
+      "from": "selectedPublicHttpsPort"
+    },
+    {
+      "envKey": "SELFHOST_TLS_CHALLENGE_TYPE",
+      "from": "selectedTlsChallengeType"
+    },
+    {
+      "envKey": "DB_TYPE",
+      "from": "database.type"
+    },
+    {
+      "envKey": "SQLITE_PATH",
+      "from": "<DATABASE_ROOT>/database.sqlite when database.type == sqlite"
+    },
+    {
+      "envKey": "DATABASE_URL",
+      "from": "postgres connection fields when database.type == postgres"
+    },
+    {
+      "envKey": "PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE",
+      "from": "postgres connection fields when database.type == postgres"
+    },
+    {
+      "envKey": "HTTPS_CERT_FULLCHAIN",
+      "from": "<CERT_ROOT>/live/<publicHostname>/fullchain.pem"
+    },
+    {
+      "envKey": "HTTPS_CERT_PRIVKEY",
+      "from": "<CERT_ROOT>/live/<publicHostname>/privkey.pem"
+    }
+  ],
+  "bootstrapPhases": [
+    {
+      "id": "collect-inputs"
+    },
+    {
+      "id": "prepare-layout"
+    },
+    {
+      "id": "persist-runtime-env"
+    },
+    {
+      "id": "configure-ddns"
+    },
+    {
+      "id": "provision-public-tls"
+    },
+    {
+      "id": "verify-public-ports"
+    },
+    {
+      "id": "register-service"
+    },
+    {
+      "id": "start-service"
+    }
+  ],
+  "serviceStartGate": {
+    "mustSucceedBeforeServiceStarts": [
+      "persist-runtime-env"
+    ],
+    "mustAtLeastProduceActionableBlockerBeforeClaimingReady": [
+      "configure-ddns",
+      "provision-public-tls",
+      "verify-public-ports"
+    ]
+  }
+}

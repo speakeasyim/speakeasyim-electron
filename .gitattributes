@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.lib binary
+*.wasm binary
+*.wav binary
+*.png binary
+*.ico binary
+*.woff2 binary
+*.a binary
