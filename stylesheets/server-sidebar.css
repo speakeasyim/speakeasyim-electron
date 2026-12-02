@@ -561,13 +561,19 @@ body {
 }
 
 /* --- Add Server Form in expanded panel --- */
+.add-server-intro {
+    margin: 16px 16px 0;
+}
+
 .add-server-form {
+    padding: 16px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 14px;
 }
 
 .add-server-form .input-group {
+    margin: 0;
     flex-direction: column;
     align-items: flex-start;
     gap: 4px;
@@ -585,7 +591,7 @@ body {
     background: var(--input-bg);
     border: 1px solid var(--input-border);
     color: var(--text-color);
-    padding: 8px 10px;
+    padding: 10px 12px;
     font-size: 14px;
 }
 
@@ -598,7 +604,12 @@ body {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 18%, transparent);
 }
 
+.add-server-form .status-text:empty {
+    display: none;
+}
+
 .add-server-form .button-group {
+    flex-wrap: wrap;
     margin-top: 4px;
 }
 
@@ -704,11 +715,8 @@ body {
 /* Ensure chat container fills chatView */
 #chatView .chat-container {
     flex: 1;
-    height: 100%;
-}
-
-#chatView .chat-main-layout {
-    height: 100%;
+    min-width: 0;
+    min-height: 0;
 }
 
 #chatView #chatTab {

@@ -202,9 +202,8 @@ export class PeerUIManager extends EventEmitter {
     }
 
     _getMuteButtonSvg(isMuted) {
-        return isMuted
-            ? '<svg class="pixel-icon" width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M6.5 11H5.5V10H4.5V9H5.5V3H4.5V2H5.5V1H6.5V11ZM4.5 9H3.5V8H4.5V9ZM3.5 5H2.5V7H3.5V8H1.5V4H3.5V5ZM4.5 4H3.5V3H4.5V4ZM8 3H9V4H8ZM9 4H10V5H9ZM10 5H11V7H10ZM9 7H10V8H9ZM8 8H9V9H8Z" fill="currentColor"/></svg>'
-            : '<svg class="pixel-icon" width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M6.5 11H5.5V10H4.5V9H5.5V3H4.5V2H5.5V1H6.5V11ZM4.5 9H3.5V8H4.5V9ZM9.5 9H7.5V8H9.5V9ZM3.5 5H2.5V7H3.5V8H1.5V4H3.5V5ZM10.5 8H9.5V4H10.5V8ZM8.5 7H7.5V5H8.5V7ZM4.5 4H3.5V3H4.5V4ZM9.5 4H7.5V3H9.5V4Z" fill="currentColor"/></svg>';
+        const icon = isMuted ? 'speaker-muted' : 'speaker';
+        return `<svg class="pixel-icon" viewBox="0 0 12 12" aria-hidden="true"><use href="#icon-${icon}"/></svg>`;
     }
 
     _setMuteButtonIcon(buttonElement, isMuted) {
@@ -413,7 +412,7 @@ export class PeerUIManager extends EventEmitter {
                     peerDisplayName: displayName
                 },
                 title: 'Watch Webcam',
-                svgIcon: '<svg class="pixel-icon" width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M16 9H18V7H20V5H22V19H20V17H18V15H16V19H2V5H16V9ZM4 17H14V7H4V17Z" fill="currentColor"/></svg>'
+                svgIcon: '<svg class="pixel-icon" aria-hidden="true" viewBox="0 0 12 12"><use href="#icon-camera"/></svg>'
             }));
         });
 

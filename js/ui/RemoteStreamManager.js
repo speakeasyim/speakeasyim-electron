@@ -78,14 +78,12 @@ export class RemoteStreamManager {
         this._manualLayoutOverrideActive = false;
         this._manualLayoutStreamKey = null;
         this._lastAutoExpandProducerId = null;
-        this._resizeDebounceTimer = null;
+        this._gridObserver = new this.rootWindow.ResizeObserver(() => this._fitStreamsToGrid());
         this._onScreenShareAutoExpandPreference = this._handleScreenShareAutoExpandPreference.bind(this);
         this._onManualLayoutOverride = this._handleManualLayoutOverride.bind(this);
-        this._onWindowResize = this._handleWindowResizeEvent.bind(this);
         this._onPagehide = this._retire.bind(this);
         this.addGlobalEventListener('screenShareAutoExpandPreference', this._onScreenShareAutoExpandPreference);
         this.addGlobalEventListener('remoteStreamLayoutManualOverride', this._onManualLayoutOverride);
-        this.addGlobalEventListener('resize', this._onWindowResize);
         this.addGlobalEventListener('pagehide', this._onPagehide);
         
         this.registerStreamElementFactory();
@@ -102,7 +100,9 @@ export class RemoteStreamManager {
             return this.remoteGridElement;
         }
 
+        this._gridObserver.disconnect();
         this.remoteGridElement = document.getElementById('remoteGrid');
+        if (this.remoteGridElement && !this._retired) this._gridObserver.observe(this.remoteGridElement);
         return this.remoteGridElement;
     }
 
@@ -986,22 +986,15 @@ export class RemoteStreamManager {
             wrapper.dataset.autoExpandOriginalStyle = wrapper.getAttribute('style') || '';
         }
 
-        const container = wrapper.parentElement || this._getRemoteGrid();
-        const targetWidth = Math.max(160, container?.clientWidth || 640);
-        const targetHeight = Math.max(120, container?.clientHeight || 360);
-
         wrapper.classList.add('remote-item-floating');
         wrapper.classList.add('remote-item-auto-expanded');
         wrapper.classList.remove('remote-item-manual-layout');
         wrapper.dataset.autoExpanded = 'true';
         delete wrapper.dataset.manualLayout;
-        this._setWrapperBounds(wrapper, {
-            left: 0,
-            top: 0,
-            width: targetWidth,
-            height: targetHeight,
-            zIndex: this._getNextZIndex(wrapper.ownerDocument || document, wrapper)
-        });
+        for (const property of ['left', 'top', 'width', 'height']) {
+            wrapper.style.removeProperty(property);
+        }
+        wrapper.style.setProperty('z-index', String(this._getNextZIndex(wrapper.ownerDocument || document, wrapper)), 'important');
 
         this._autoExpandedStreamKey = streamKey;
     }
@@ -1095,12 +1088,14 @@ export class RemoteStreamManager {
 
         const gap = 12;
         const padding = 12;
-        const usableWidth = Math.max(320, (container.clientWidth || 960) - (padding * 2));
-        const usableHeight = Math.max(240, (container.clientHeight || 540) - (padding * 2));
-        const columns = Math.ceil(Math.sqrt(wrappers.length));
+        const usableWidth = container.clientWidth - padding * 2;
+        const usableHeight = container.clientHeight - padding * 2;
+        if (usableWidth <= 0 || usableHeight <= 0) return;
+        const maxColumns = Math.max(1, Math.floor((usableWidth + gap) / (180 + gap)));
+        const columns = Math.min(maxColumns, Math.ceil(Math.sqrt(wrappers.length)));
         const rows = Math.ceil(wrappers.length / columns);
-        const tileWidth = Math.max(220, Math.floor((usableWidth - ((columns - 1) * gap)) / columns));
-        const tileHeight = Math.max(140, Math.floor((usableHeight - ((rows - 1) * gap)) / rows));
+        const tileWidth = Math.floor((usableWidth - ((columns - 1) * gap)) / columns);
+        const tileHeight = Math.max(100, Math.floor((usableHeight - ((rows - 1) * gap)) / rows));
 
         wrappers.forEach((wrapper, index) => {
             const column = index % columns;
@@ -1191,29 +1186,34 @@ export class RemoteStreamManager {
         };
     }
 
-    _handleWindowResizeEvent() {
-        if (this._resizeDebounceTimer !== null) {
-            clearTimeout(this._resizeDebounceTimer);
-        }
-        this._resizeDebounceTimer = setTimeout(() => {
-            this._resizeDebounceTimer = null;
-            this._handleWindowResize();
-        }, 120);
-    }
+    _fitStreamsToGrid() {
+        const grid = this.remoteGridElement;
+        if (this._retired || !grid?.clientWidth || !grid.clientHeight) return;
 
-    _handleWindowResize() {
-        if (this._manualLayoutOverrideActive || !this._autoExpandedStreamKey) {
+        const wrappers = this._getVisibleEmbeddedWrappers();
+        if (wrappers.length > 1 && this._manualLayoutOverrideActive && !this._manualLayoutStreamKey) {
+            this.snapToGrid();
             return;
         }
 
-        const wrapper = this._getWrapperByStreamKey(this._autoExpandedStreamKey);
+        const floating = wrappers.filter(wrapper => wrapper.dataset.autoExpanded !== 'true');
+        const bounds = floating.map(wrapper => this._getWrapperBounds(wrapper));
+        const width = Math.max(grid.clientWidth, ...bounds.map(tile => tile.left + tile.width));
+        const height = Math.max(grid.clientHeight, ...bounds.map(tile => tile.top + tile.height));
+        const scale = Math.min(grid.clientWidth / width, grid.clientHeight / height);
+        if (scale >= 1) return;
 
-        if (!wrapper) {
-            this._autoExpandedStreamKey = null;
-            return;
-        }
-
-        this._autoExpandWrapper(wrapper);
+        floating.forEach((wrapper, index) => {
+            const tile = bounds[index];
+            const left = Math.round(tile.left * scale);
+            const top = Math.round(tile.top * scale);
+            this._setWrapperBounds(wrapper, {
+                left, top,
+                width: Math.round((tile.left + tile.width) * scale) - left,
+                height: Math.round((tile.top + tile.height) * scale) - top,
+                zIndex: wrapper.style.zIndex
+            });
+        });
     }
 
     destroy() {
@@ -1231,11 +1231,7 @@ export class RemoteStreamManager {
         this.removeGlobalEventListener('pagehide', this._onPagehide);
         this.removeGlobalEventListener('screenShareAutoExpandPreference', this._onScreenShareAutoExpandPreference);
         this.removeGlobalEventListener('remoteStreamLayoutManualOverride', this._onManualLayoutOverride);
-        this.removeGlobalEventListener('resize', this._onWindowResize);
-        if (this._resizeDebounceTimer !== null) {
-            clearTimeout(this._resizeDebounceTimer);
-            this._resizeDebounceTimer = null;
-        }
+        this._gridObserver.disconnect();
         for (const streamKey of Array.from(this.popOutWindows.keys())) {
             try {
                 this.restoreStream(streamKey);
