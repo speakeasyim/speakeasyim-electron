@@ -568,6 +568,7 @@ export function createConversationSendReplyOwner(options = {}) {
     }
 
     function handleStoreChanged() {
+        pollComposerEventOwner.discardIfContextChanged();
         if (pendingLinkRefusalVisible && getConversation(getActiveRoomId())?.mlsReadiness === 'ready') clearVisibleSendError();
         const quote = getState()?.ui?.chatShell?.replyQuote;
         if (quote && (conversationRemoteRefusal(getConversation(quote.roomId)) || getConversation(quote.roomId)?.chatPolicy?.allowReplies === false)) clearReplyQuote();
@@ -1036,7 +1037,7 @@ export function createConversationSendReplyOwner(options = {}) {
         if (!pollComposerEventOwner) {
             pollComposerEventOwner = createConversationPollComposerEventOwner({
                 browserRuntime,
-                getActiveRoomId,
+                getState,
                 createPoll
             });
         } else {
