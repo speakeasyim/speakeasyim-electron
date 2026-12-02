@@ -103,6 +103,16 @@ function mapE2eeDownloadErrorStatus(error) {
     return 500;
 }
 
+function createBlobDownloadStream(blobId, request, reply, message) {
+    const stream = Readable.from(readBlobChunks(blobId));
+    stream.once('error', error => {
+        if (reply.raw.headersSent && !request.raw.aborted) {
+            request.log.error({ err: error }, message);
+        }
+    });
+    return stream;
+}
+
 export function buildApiDownloadRoutes({
     requireAuthHandler = requireAuth,
     getEncryptedDownload = getEncryptedFileAttachmentDownload
@@ -170,7 +180,7 @@ export function buildApiDownloadRoutes({
                 'Referrer-Policy': 'no-referrer'
             });
 
-            return reply.send(Readable.from(readBlobChunks(fileRecord.blob_id)));
+            return reply.send(createBlobDownloadStream(fileRecord.blob_id, request, reply, 'Forum attachment stream failed'));
 
         } catch (error) {
             console.error('File download error:', error);
@@ -207,7 +217,7 @@ export function buildApiDownloadRoutes({
                 'Expires': '0',
                 'Referrer-Policy': 'no-referrer'
             });
-            return reply.send(Readable.from(readBlobChunks(file.blobId)));
+            return reply.send(createBlobDownloadStream(file.blobId, request, reply, 'Encrypted attachment stream failed'));
         } catch (error) {
             const status = mapE2eeDownloadErrorStatus(error);
             if (status >= 500) {
