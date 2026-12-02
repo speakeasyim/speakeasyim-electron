@@ -7,6 +7,15 @@ const CODEC_BITRATE_PARAMETER_KEYS = Object.freeze([
   'x-google-min-bitrate'
 ]);
 
+export function parseScreenShareMaxBitrateBps(rawValue) {
+  if (rawValue === undefined) return undefined;
+  const bitrate = Number(rawValue);
+  if (!/^\d+$/u.test(rawValue) || bitrate < MIN_SCREEN_SHARE_MAX_BITRATE_BPS || bitrate > MAX_SCREEN_SHARE_MAX_BITRATE_BPS) {
+    throw new Error(`SCREEN_SHARE_MAX_BITRATE_BPS must be an integer bitrate from ${MIN_SCREEN_SHARE_MAX_BITRATE_BPS} to ${MAX_SCREEN_SHARE_MAX_BITRATE_BPS} bps`);
+  }
+  return bitrate;
+}
+
 function normalizePositiveInteger(value, fallback) {
   const numericValue = Number(value);
   if (Number.isFinite(numericValue) && numericValue > 0) {

@@ -111,7 +111,7 @@ import {
   createHttpsPortRedirectServer,
   isHttpsPortHttpRedirectEnabled
 } from './lib/selfHosted/httpsPortRedirectServer.js';
-import { startSelfHostedServices } from './lib/selfHosted/services.js';
+import { reloadServedTlsPair, startSelfHostedServices } from './lib/selfHosted/services.js';
 import { getSelfHostedRuntimePaths, isSelfHostedMode } from './lib/selfHostedRuntimePaths.js';
 import { readJsonState } from './lib/selfHosted/stateStore.js';
 import { resolveConfiguredTlsDomain } from './lib/selfHosted/automation.js';
@@ -434,7 +434,21 @@ function requestGracefulShutdown(signal) {
     );
 }
 
-for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT']) {
+if (process.env.SELFHOST_SETUP_MODE === 'cloud') {
+    process.on('SIGHUP', () => {
+        if (!runtime.fastify || startupDrainOutcome()) return;
+        void reloadServedTlsPair({
+            listeningServer: runtime.fastify.server, runtimePaths: getSelfHostedRuntimePaths(),
+            env: process.env, platform: process.platform
+        }).then(result => {
+            if (result.refusal) console.error('TLS reload refused:', result.refusal, result.detail);
+        }).catch(error => console.error('TLS reload failed:', error));
+    });
+} else {
+    process.on('SIGHUP', () => requestGracefulShutdown('SIGHUP'));
+}
+
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGQUIT']) {
     process.on(signal, () => requestGracefulShutdown(signal));
 }
 process.on('message', message => {

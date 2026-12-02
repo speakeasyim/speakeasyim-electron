@@ -47,7 +47,9 @@ export function getRuntimeTlsAllowedRoots(options = {}) {
 
   if (isSelfHostedMode(env)) {
     const runtimePaths = getSelfHostedRuntimePaths({ env, platform });
-    return [runtimePaths.certsDir, runtimePaths.certbotConfigDir];
+    const roots = [runtimePaths.certsDir, runtimePaths.certbotConfigDir];
+    if (env.SELFHOST_SETUP_MODE === 'cloud') roots.push(...splitAllowlist(env.RUNTIME_TLS_PATH_ALLOWLIST));
+    return roots;
   }
 
   return [

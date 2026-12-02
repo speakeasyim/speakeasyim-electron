@@ -237,7 +237,9 @@ export async function stageSelfHostLinuxAppTree(appRoot) {
       }
     }
   }
-  await copyTree(path.join(REPO_ROOT, 'scripts', 'self-host'), path.join(appRoot, 'scripts', 'self-host'));
+  await copyTree(path.join(REPO_ROOT, 'scripts', 'self-host'), path.join(appRoot, 'scripts', 'self-host'), {
+    exclude: relPath => relPath === 'scripts/self-host/digitalocean'
+  });
   await copyFileInto(path.join(REPO_ROOT, 'scripts', 'runtime', 'windowsPath.js'), path.join(appRoot, 'scripts', 'runtime', 'windowsPath.js'));
   for (const fileName of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
     await copyFileInto(path.join(REPO_ROOT, fileName), path.join(appRoot, fileName));
@@ -356,7 +358,13 @@ case "\${1:-}" in
       systemctl stop speakeasy-self-host.service
     fi
     ;;
-  remove) systemctl disable --now speakeasy-self-host.service || true ;;
+  remove)
+    if systemctl is-enabled --quiet speakeasy-cert-renew.timer; then
+      systemctl disable --now speakeasy-cert-renew.timer
+      systemctl stop speakeasy-cert-renew.service
+    fi
+    systemctl disable --now speakeasy-self-host.service || true
+    ;;
 esac
 `);
   await fs.chmod(path.join(packageRoot, 'DEBIAN', 'prerm'), 0o755);
