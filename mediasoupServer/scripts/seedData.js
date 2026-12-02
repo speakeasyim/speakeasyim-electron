@@ -1,3 +1,6 @@
+import { clearFeatureCache, writeAppFeaturesWithinTransaction } from '../lib/appFeatures.js';
+import { clearRuntimeConfigCache } from '../lib/runtimeConfig.js';
+import { parseScreenShareMaxBitrateBps } from '../lib/socketHandlers/media/screenShareBitrateCapPolicy.js';
 import { ROOM_CHAT_SETTINGS_NEW_ROOM_VALUES } from '../lib/roomChatSettingsPolicy.js';
 import fs from 'fs';
 import path from 'path';
@@ -386,7 +389,7 @@ function bootstrapFailureCode(error) {
   return 'SEED_BOOTSTRAP_ADMIN_FAILED';
 }
 
-async function listActiveGlobalAdminAuthorityUserIds(db) {
+export async function listActiveGlobalAdminAuthorityUserIds(db) {
   const grants = await db
     .selectFrom('user_role_scopes as scope')
     .innerJoin('role_permissions as role_permission', 'role_permission.role_id', 'scope.role_id')
@@ -584,11 +587,29 @@ async function seedRoomsAndAdmin() {
     console.warn('⚠️  DATABASE_URL not set and not using SQLite – cannot seed data');
     return;
   }
-  
+
+  const cloudBitrate = process.env.SELFHOST_SETUP_MODE === 'cloud'
+    ? parseScreenShareMaxBitrateBps(process.env.SCREEN_SHARE_MAX_BITRATE_BPS)
+    : undefined;
   await initializeDatabase();
   const db = getDb();
 
   await seedRolesAndPermissions();
+
+  if (cloudBitrate !== undefined) {
+    const inserted = await db.transaction().execute(async trx => {
+      const row = await trx.insertInto('runtime_configs').values({
+        key: 'media.screenShare.maxBitrateBps', value_json: JSON.stringify(cloudBitrate),
+        value_type: 'number', mutability_class: 'hot-reload', state: 'active'
+      }).onConflict(conflict => conflict.column('key').doNothing()).returning('key').executeTakeFirst();
+      if (row) await writeAppFeaturesWithinTransaction(trx, { 'features.screenShareBitrateCap': true });
+      return row;
+    });
+    if (inserted) {
+      clearFeatureCache();
+      clearRuntimeConfigCache();
+    }
+  }
 
   const adminRole = await db
     .selectFrom('roles')

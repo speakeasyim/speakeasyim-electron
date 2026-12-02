@@ -143,7 +143,7 @@ export function shouldRunTlsAutomationBeforeServerStart(env, runtimePaths) {
   if (!isSelfHostedMode(env)) {
     return false;
   }
-  if (isFalseValue(env.USE_INTERNAL_TLS)) {
+  if (env.SELFHOST_SETUP_MODE === 'cloud' || isFalseValue(env.USE_INTERNAL_TLS)) {
     return false;
   }
 

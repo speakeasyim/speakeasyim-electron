@@ -9,6 +9,8 @@ import dns from 'node:dns/promises';
 import https from 'node:https';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
+import { parseScreenShareMaxBitrateBps } from '../../mediasoupServer/lib/socketHandlers/media/screenShareBitrateCapPolicy.js';
 import readline from 'node:readline/promises';
 import {
   SELF_HOST_CONTRACT,
@@ -70,8 +72,8 @@ const PUBLIC_IPV4_SOURCES = Object.freeze([
 const IPV4_PATTERN = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/u;
 
 function parseMode(value) {
-  if (value !== 'guided' && value !== 'advanced') {
-    throw new Error('--mode must be guided or advanced');
+  if (!['guided', 'advanced', 'cloud'].includes(value)) {
+    throw new Error('--mode must be guided, advanced or cloud');
   }
   return value;
 }
@@ -264,14 +266,16 @@ async function pathExists(filePath) {
   }
 }
 
-function parseEnvText(text) {
+function parseEnvText(text, allowedKeys) {
   const values = new Map();
   for (const line of text.split(/\r?\n/)) {
     const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
     if (!match) {
+      if (allowedKeys && line.trim() && !line.trimStart().startsWith('#')) throw new Error('Cloud config requires one KEY=value per line');
       continue;
     }
     const [, key, rawValue] = match;
+    if (allowedKeys && (!allowedKeys.includes(key) || values.has(key))) throw new Error(`Unexpected or repeated cloud environment key: ${key}`);
     values.set(key, unquoteEnvValue(rawValue));
   }
   return values;
@@ -339,7 +343,7 @@ async function readSavedLinuxInstall({ installRoot, parsed }) {
   } catch (error) {
     throw selfHostSavedStateInvalid(envPath, error.message);
   }
-  if (!['guided', 'advanced'].includes(bootstrapState.mode)) throw selfHostSavedStateInvalid(bootstrapStatePath, 'mode is invalid');
+  if (!['guided', 'advanced', 'cloud'].includes(bootstrapState.mode)) throw selfHostSavedStateInvalid(bootstrapStatePath, 'mode is invalid');
   if (values.get('DDNS_MODE') === 'managed-provider') {
     const tokenKey = tokenEnvNameForProvider(values.get('DDNS_PROVIDER'));
     if (tokenKey !== null && !values.get(tokenKey)) throw selfHostSavedStateInvalid(envPath, `${tokenKey} is missing or empty`);
@@ -368,7 +372,7 @@ function assertSavedSecret(saved, secret) {
   }
 }
 
-async function readOptionalEnvFile(parsed) {
+async function readOptionalEnvFile(parsed, allowedKeys) {
   const configuredPath = optionalValue(parsed, 'env-file', null);
   const values = new Map();
 
@@ -388,7 +392,7 @@ async function readOptionalEnvFile(parsed) {
   if (!stat.isFile()) {
     throw new Error(`--env-file must be a file: ${configuredPath}`);
   }
-  const fileValues = parseEnvText(await fs.readFile(configuredPath, 'utf8'));
+  const fileValues = parseEnvText(await fs.readFile(configuredPath, 'utf8'), allowedKeys);
   for (const [key, value] of fileValues.entries()) {
     values.set(key, value);
   }
@@ -678,6 +682,130 @@ async function buildGuidedConfig(parsed, paths, saved) {
   };
 }
 
+async function readCloudInputs(parsed, saved) {
+  const options = ['mode', 'domain', 'email', 'public-ip', 'screen-share-bitrate-cap', 'env-file', 'install-root', 'data-root', 'tool-root'];
+  for (const key of parsed.values.keys()) {
+    if (!options.includes(key)) throw new Error(`--${key} is not a cloud setup option`);
+  }
+  for (const key of parsed.flags) {
+    if (!['dry-run', 'skip-dns-check'].includes(key)) throw new Error(`--${key} is not a cloud setup flag`);
+  }
+
+  const input = (await readOptionalEnvFile(parsed, ['DOMAIN', 'CERTBOT_EMAIL', 'DATABASE_URL', 'SCREEN_SHARE_MAX_BITRATE_BPS'])).values;
+  const values = new Map([...(saved?.values ?? []), ...input]);
+  const domain = requireConfigValue(parsed, values, 'domain', ['DOMAIN']).toLowerCase();
+  const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+  if (domain.length > 253 || !domain.includes('.') || net.isIP(domain) || !domain.split('.').every(part => label.test(part))) {
+    throw new Error('--domain must be a fully qualified DNS hostname');
+  }
+  const email = requireConfigValue(parsed, values, 'email', ['CERTBOT_EMAIL']);
+  if (email.startsWith('-') || email.includes("'")) throw new Error("--email cannot start with '-' or contain a single quote");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/u.test(email)) throw new Error('--email must be an email address');
+  const publicIp = optionalValue(parsed, 'public-ip', null);
+  if (publicIp !== null && !net.isIPv4(publicIp)) throw new Error('--public-ip must be an IPv4 address');
+  const databaseUrl = values.get('DATABASE_URL');
+  if (databaseUrl !== undefined) {
+    if (databaseUrl.includes("'")) throw new Error('Percent-encode single quotes as %27 in DATABASE_URL');
+    if (!URL.canParse(databaseUrl)) throw new Error('DATABASE_URL must be a PostgreSQL connection URL');
+    const url = new URL(databaseUrl);
+    if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname || url.pathname.length < 2) {
+      throw new Error('DATABASE_URL must name a PostgreSQL host and database');
+    }
+  }
+  if (saved && databaseUrl !== saved.values.get('DATABASE_URL')) {
+    throw new Error('Setup cannot switch the database of a configured server. Migrate or restore the database before changing server.env.');
+  }
+  const cap = parseScreenShareMaxBitrateBps(optionalValue(parsed, 'screen-share-bitrate-cap', values.get('SCREEN_SHARE_MAX_BITRATE_BPS')));
+  return { input, values, domain, email, publicIp, databaseUrl, cap };
+}
+
+async function issueCloudCertificate({ paths, domain, email, liveDir }) {
+  const args = [...certbotBaseArgs({ domain, email }, paths, { type: 'host' }),
+    '--cert-name', domain, '--standalone', '--preferred-challenges', 'http', '--http-01-port', '80', '--keep-until-expiring'];
+  await ensureDir(paths.controlRoot);
+  const issued = await execFileCapture('certbot', args, { timeoutMs: 600_000 });
+  if (issued.error) throw new Error(`Certificate issuance failed: ${issued.stderr || issued.error}`);
+  const deployed = await execFileCapture('bash', [path.join(paths.selfHostToolRoot, 'deploy-cloud-certificate.sh'), '--install'], {
+    env: { ...process.env, SPEAKEASY_TLS_DIRECTORY: liveDir, RENEWED_LINEAGE: path.join(paths.certRoot, 'live', domain) }
+  });
+  if (deployed.error) throw new Error(`Certificate deployment failed: ${deployed.stderr || deployed.error}`);
+}
+
+async function verifyCloudDns(domain, publicIp) {
+  const expected = publicIp ? [publicIp] : Object.values(os.networkInterfaces()).flat()
+    .filter(address => address.family === 'IPv4' && !address.internal).map(address => address.address);
+  const records = await dns.resolve4(domain).catch(error => {
+    throw new Error(`Cannot resolve the DNS A record for ${domain} (${error.code}). Point it at this host and retry.`);
+  });
+  if (!records.length || records.some(record => !expected.includes(record))) {
+    throw new Error(`Point every A record for ${domain} at this host (${expected.join(', ')}) and retry.`);
+  }
+}
+
+async function runCloudSetup(parsed, paths, saved, dryRun) {
+  if (dryRun) return setupCloud(parsed, paths, saved, true);
+  await ensureDir(paths.installRoot);
+  const directory = await fs.open(paths.installRoot, 'r');
+  try {
+    const lock = childProcess.spawnSync('flock', ['--exclusive', '3'], { stdio: ['ignore', 'inherit', 'inherit', directory.fd] });
+    if (lock.status !== 0) throw new Error(`Could not lock ${paths.installRoot} for setup: ${lock.error?.message ?? lock.status}`);
+    const current = await readSavedLinuxInstall({ installRoot: paths.installRoot, parsed });
+    if (current && (current.dataRoot !== paths.dataRoot || current.bootstrapState.mode !== 'cloud')) {
+      throw new Error('The installation changed during setup. Check the saved mode and data directory and retry.');
+    }
+    return await setupCloud(parsed, paths, current, false);
+  } finally {
+    await directory.close();
+  }
+}
+
+async function setupCloud(parsed, paths, saved, dryRun) {
+  const { input, values, domain, email, publicIp, databaseUrl, cap } = await readCloudInputs(parsed, saved);
+  if (!dryRun && !parsed.flags.has('skip-dns-check')) await verifyCloudDns(domain, publicIp);
+
+  const workerCount = resolveMediasoupWorkerCount({});
+  const mediaPort = SELF_HOST_CONTRACT.portPreferences.defaultMedia;
+  const liveDir = path.join(paths.controlRoot, 'served-tls');
+  const dbType = databaseUrl === undefined ? 'sqlite' : 'postgres';
+  const sqlitePath = values.get('SQLITE_PATH') ?? paths.sqlitePath;
+  if (saved && saved.values.get('DB_TYPE') !== dbType) throw new Error('Saved database settings are incomplete. Restore server.env before rerunning setup.');
+  const state = {
+    mode: 'cloud', domain, publicOrigin: httpsOrigin(domain, 443),
+    database: dbType === 'sqlite' ? { type: dbType, path: sqlitePath } : { type: dbType, source: 'DATABASE_URL' },
+    selected: { localHttpsPort: 443, publicHttpsPort: 443, mediasoupWebRtcPort: mediaPort, acmeHttpChallengePort: 80 },
+    workerCount, challengeType: 'http-01', autoMapRequested: false
+  };
+  if (dryRun) return state;
+
+  const serverEnv = buildLinuxServerEnv({
+    paths, domain, adminEmail: email, dbType, sqlitePath, databaseUrl, workerCount,
+    betterAuthSecret: resolveGuidedBetterAuthSecret(input, saved).value,
+    rotatedSecrets: saved?.values.get('BETTER_AUTH_SECRETS'),
+    localHttpsPort: 443, publicHttpsPort: 443, webRtcPort: mediaPort,
+    tlsFullchainPath: path.join(liveDir, 'current', 'fullchain.pem'),
+    tlsPrivateKeyPath: path.join(liveDir, 'current', 'privkey.pem'),
+    mediasoupAnnouncedIp: publicIp ?? domain
+  });
+  Object.assign(serverEnv, {
+    SPEAKEASY_SELF_HOST: 'true', SPEAKEASY_HOME: paths.dataRoot, SELFHOST_SETUP_MODE: 'cloud', SELFHOST_ENV_FILE: paths.envPath,
+    RUNTIME_TLS_PATH_ALLOWLIST: liveDir, SELFHOST_TLS_CHALLENGE_TYPE: 'http-01',
+    SELFHOST_INCLUDE_ACME_HTTP_ROLE: 'false', SELFHOST_AUTO_MAP_PORTS: 'false',
+    DDNS_MODE: 'bring-your-own-domain', CERTBOT_EMAIL: email
+  });
+  if (dbType === 'postgres') serverEnv.MIGRATION_SNAPSHOT_DIR = values.get('MIGRATION_SNAPSHOT_DIR') ?? path.join(paths.dataRoot, 'migration-snapshots');
+  if (cap !== undefined) serverEnv.SCREEN_SHARE_MAX_BITRATE_BPS = cap;
+
+  await issueCloudCertificate({ paths, domain, email, liveDir });
+
+  if (serverEnv.BETTER_AUTH_SECRET === undefined) delete serverEnv.BETTER_AUTH_SECRET;
+  const preserved = saved?.entries.filter(({ key }) => !Object.hasOwn(serverEnv, key)).map(({ raw }) => raw) ?? [];
+  await ensureDir(paths.configRoot);
+  await ensureDir(paths.dataRoot);
+  await writeJson(paths.bootstrapStatePath, state);
+  await writeEnv(paths.envPath, serverEnv, preserved);
+  return state;
+}
+
 function buildAdvancedConfig(parsed) {
   const configPath = optionalValue(parsed, 'config', null);
   return {
@@ -762,7 +890,7 @@ async function applyAdvancedHostSysctl(paths, { dryRun }) {
   });
 }
 
-function buildAdvancedConfigObject({
+function buildLinuxServerEnv({
   paths,
   domain,
   adminEmail,
@@ -775,11 +903,13 @@ function buildAdvancedConfigObject({
   dbType,
   sqlitePath,
   databaseUrl,
-  mediasoupAnnouncedIp
+  mediasoupAnnouncedIp,
+  workerCount,
+  rotatedSecrets
 }) {
   const publicOrigin = httpsOrigin(domain, publicHttpsPort);
   const validatedBetterAuthSecret = requireSecureBetterAuthSecret({
-    BETTER_AUTH_SECRET: betterAuthSecret
+    BETTER_AUTH_SECRET: betterAuthSecret, BETTER_AUTH_SECRETS: rotatedSecrets
   });
   const serverEnv = {
     NODE_ENV: 'production',
@@ -803,7 +933,7 @@ function buildAdvancedConfigObject({
     MEDIASOUP_LISTEN_IP: '0.0.0.0',
     MEDIASOUP_ANNOUNCED_IP: mediasoupAnnouncedIp,
     MEDIASOUP_WEBRTC_PORT: String(webRtcPort),
-    MEDIASOUP_NUM_WORKERS: '1'
+    MEDIASOUP_NUM_WORKERS: String(workerCount)
   };
 
   if (dbType === 'sqlite') {
@@ -812,6 +942,13 @@ function buildAdvancedConfigObject({
     serverEnv.DATABASE_URL = databaseUrl;
   }
 
+  return serverEnv;
+}
+
+function buildAdvancedConfigObject(options) {
+  const { localHttpsPort, publicHttpsPort, webRtcPort, tlsFullchainPath, tlsPrivateKeyPath, dbType, sqlitePath } = options;
+  const serverEnv = buildLinuxServerEnv({ ...options, workerCount: 1 });
+  const publicOrigin = serverEnv.BETTER_AUTH_URL;
   return {
     serverEnv,
     bootstrapState: {
@@ -2545,6 +2682,11 @@ async function main() {
   if (saved !== null && mode !== saved.bootstrapState.mode) throw selfHostSavedStateInvalid(saved.bootstrapStatePath, `this server was set up in ${saved.bootstrapState.mode} mode`);
   const toolRoot = optionalValue(parsed, 'tool-root', null);
   const paths = canonicalPaths({ installRoot, dataRoot, toolRoot });
+  if (mode === 'cloud') {
+    const state = await runCloudSetup(parsed, paths, saved, dryRun);
+    console.log(JSON.stringify({ ok: true, dryRun, ...state }, null, 2));
+    return;
+  }
   const certbotRunner = createCertbotRunner(parsed);
   const hostSysctlContext = parseHostSysctlContext(parsed);
   const blockers = [];

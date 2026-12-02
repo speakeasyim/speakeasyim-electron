@@ -112,6 +112,11 @@ export async function assertMigrationSnapshotCapability() {
 async function savedConnectionFile() {
   const { isSelfHostedMode, getSelfHostedRuntimePaths } = await import('./selfHostedRuntimePaths.js');
   const { SERVER_ENV_FILE } = await import('./envBootstrap.js');
+  if (process.env.SELFHOST_SETUP_MODE === 'cloud') {
+    const envFile = process.env.SELFHOST_ENV_FILE;
+    if (!envFile || !path.isAbsolute(envFile)) throw new Error('SELFHOST_ENV_FILE must be an absolute path');
+    return envFile;
+  }
   return isSelfHostedMode() ? getSelfHostedRuntimePaths().envFilePath : SERVER_ENV_FILE;
 }
 

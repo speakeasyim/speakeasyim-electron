@@ -323,7 +323,7 @@ export async function startSelfHostedServices(options = {}) {
     throw new Error('startSelfHostedServices requires a fastify instance with a listening server.');
   }
 
-  if (!isSelfHostedMode(env)) {
+  if (!isSelfHostedMode(env) || env.SELFHOST_SETUP_MODE === 'cloud') {
     return {
       enabled: false,
       runtimePaths: null,

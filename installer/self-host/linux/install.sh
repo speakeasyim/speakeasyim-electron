@@ -36,6 +36,7 @@ Usage: install.sh [--install|--upgrade|--uninstall] [options]
 
 Modes:
   guided    Recommended first install. Prompts for domain, email, DDNS token, and uses local SQLite.
+  cloud     Uses a static public address, HTTPS on 443 and Certbot on 80.
   advanced  Uses config JSON. Use for Postgres/DATABASE_URL, custom TLS, static DNS,
             reverse proxy, or externally managed services.
 
@@ -50,7 +51,9 @@ Lifecycle:
 Install/configuration:
   --dry-run                         Write into the requested roots without privileged changes.
   --yes                             Confirm privileged filesystem/systemd changes.
-  --mode=guided|advanced            Guided is canonical; advanced uses a config file.
+  --mode=guided|advanced|cloud      Cloud uses a static public address and standalone HTTP-01.
+  --screen-share-bitrate-cap=bps    Initial cloud screen-share limit.
+  --skip-dns-check                  Skip the cloud DNS preflight.
   --config=/path/config.json        Required for noninteractive advanced mode.
   --advanced-config-mode=edit|walkthrough
                                      Interactive advanced setup without --config.
@@ -104,8 +107,8 @@ for arg in "$@"; do
     --data-root=*) DATA_ROOT="${arg#*=}"; DATA_ROOT_SET=1 ;;
     --systemd-dir=*) SYSTEMD_DIR="${arg#*=}" ;;
     --help|-h) usage; exit 0 ;;
-    --att-manual-forward-confirmed) BOOTSTRAP_ARGS+=("$arg"); CONFIG_ARG_COUNT=$((CONFIG_ARG_COUNT + 1)) ;;
-    --domain=*|--email=*|--ddns-provider=*|--env-file=*|--public-ip=*|--tls-challenge-type=*|--https-port=*|--public-https-port=*|--webrtc-port=*|--http-challenge-port=*|--cert-path=*|--key-path=*|--config=*|--advanced-config-mode=*|--advanced-config-output=*)
+    --skip-dns-check|--att-manual-forward-confirmed) BOOTSTRAP_ARGS+=("$arg"); CONFIG_ARG_COUNT=$((CONFIG_ARG_COUNT + 1)) ;;
+    --screen-share-bitrate-cap=*|--domain=*|--email=*|--ddns-provider=*|--env-file=*|--public-ip=*|--tls-challenge-type=*|--https-port=*|--public-https-port=*|--webrtc-port=*|--http-challenge-port=*|--cert-path=*|--key-path=*|--config=*|--advanced-config-mode=*|--advanced-config-output=*)
       BOOTSTRAP_ARGS+=("$arg")
       CONFIG_ARG_COUNT=$((CONFIG_ARG_COUNT + 1))
       ;;
@@ -205,21 +208,22 @@ prompt_mode_if_needed() {
     cat <<'MODES'
 Setup modes:
   guided    Recommended first install. Prompts for domain, email, DDNS token, and uses local SQLite.
+  cloud     Uses a static public address, HTTPS on 443 and Certbot on 80.
   advanced  Uses config JSON. Use for Postgres/DATABASE_URL, custom TLS, static DNS,
             reverse proxy, or externally managed services.
             In a terminal, omit --config and choose edit or walkthrough to create one.
 MODES
-    read -r -p "Install mode [guided/advanced]: " reply
+    read -r -p "Install mode [guided/advanced/cloud]: " reply
     MODE="${reply:-guided}"
     BOOTSTRAP_ARGS+=("--mode=${MODE}")
     return
   fi
-  echo "BLOCKER: noninteractive installs must pass --mode=guided or --mode=advanced." >&2
+  echo "BLOCKER: noninteractive installs must pass --mode=guided, --mode=advanced or --mode=cloud." >&2
   exit 2
 }
 
-if [[ -n "$MODE" && "$MODE" != "guided" && "$MODE" != "advanced" ]]; then
-  echo "BLOCKER: --mode must be guided or advanced" >&2
+if [[ -n "$MODE" && "$MODE" != "guided" && "$MODE" != "advanced" && "$MODE" != "cloud" ]]; then
+  echo "BLOCKER: --mode must be guided, advanced or cloud" >&2
   exit 1
 fi
 
@@ -372,6 +376,11 @@ uninstall_systemd() {
     fi
   fi
 
+  if [[ -f "${SYSTEMD_DIR}/speakeasy-cert-renew.timer" ]]; then
+    systemctl_if_available disable --now speakeasy-cert-renew.timer
+    systemctl_if_available stop speakeasy-cert-renew.service
+    rm -f -- "${SYSTEMD_DIR}/speakeasy-cert-renew."{timer,service}
+  fi
   systemctl_if_available disable --now speakeasy-self-host.service
   rm -f -- "${SYSTEMD_DIR}/speakeasy-self-host.service"
   if [[ "$DRY_RUN" -eq 0 ]]; then
@@ -520,7 +529,7 @@ validate_release() {
       abandon_stage "the new version is incomplete: ${required} is missing"
     fi
   done
-  if [[ ! -x "$node_bin" ]] || ! "$node_bin" --input-type=module -e 'const { SELF_HOST_CONTRACT } = await import(process.argv[1]); if (process.versions.node !== SELF_HOST_CONTRACT.nodeVersion) { console.error(`bundled Node ${process.versions.node} is not ${SELF_HOST_CONTRACT.nodeVersion}`); process.exit(1); }' "${app_root}/scripts/self-host/self-host-contract.mjs"; then
+  if [[ ! -x "$node_bin" ]] || ! "$node_bin" --input-type=module -e 'const { SELF_HOST_CONTRACT } = await import(process.argv[1]); if (process.versions.node !== SELF_HOST_CONTRACT.nodeVersion) { console.error("bundled Node %s is not %s", process.versions.node, SELF_HOST_CONTRACT.nodeVersion); process.exit(1); }' "${app_root}/scripts/self-host/self-host-contract.mjs"; then
     abandon_stage "the new version's bundled Node runtime does not run or is the wrong version"
   fi
   PENDING_BEFORE=0
@@ -756,6 +765,38 @@ if [[ "$PAYLOAD_LAYOUT" == "tarball" ]]; then
   swap_release
 fi
 
+if [[ -f "$INSTALL_ROOT/config/server.env" ]] && grep -qx 'SELFHOST_SETUP_MODE=cloud' "$INSTALL_ROOT/config/server.env"; then
+  MODE=cloud
+fi
+RELOAD_DIRECTIVE=""
+if [[ "$MODE" == cloud ]]; then
+  RELOAD_DIRECTIVE="ExecReload=/bin/kill -HUP \$MAINPID"
+  cat > "$SYSTEMD_DIR/speakeasy-cert-renew.service" <<UNIT
+[Unit]
+Description=Renew the Speakeasy TLS certificate
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=${INSTALL_ROOT}/config/server.env
+Environment="SPEAKEASY_TLS_DIRECTORY=${INSTALL_ROOT}/control/served-tls"
+ExecStart=/usr/bin/certbot renew --non-interactive --cert-name \${DOMAIN} --config-dir "${INSTALL_ROOT}/control/certs" --work-dir "${INSTALL_ROOT}/control/certbot-work" --logs-dir "${INSTALL_ROOT}/control/certbot-logs" --deploy-hook "/bin/bash '${INSTALL_ROOT}/app/scripts/self-host/deploy-cloud-certificate.sh'"
+ExecStartPost=/usr/bin/env "RENEWED_LINEAGE=${INSTALL_ROOT}/control/certs/live/\${DOMAIN}" /bin/bash "${INSTALL_ROOT}/app/scripts/self-host/deploy-cloud-certificate.sh"
+UNIT
+  cat > "$SYSTEMD_DIR/speakeasy-cert-renew.timer" <<'UNIT'
+[Unit]
+Description=Check the Speakeasy TLS certificate twice daily
+
+[Timer]
+OnCalendar=*-*-* 00,12:00:00
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+fi
 UNIT_PATH="$SYSTEMD_DIR/speakeasy-self-host.service"
 cat > "$UNIT_PATH" <<UNIT
 [Unit]
@@ -768,6 +809,7 @@ Type=simple
 EnvironmentFile=${INSTALL_ROOT}/config/server.env
 WorkingDirectory=${INSTALL_ROOT}/app/mediasoupServer
 ExecStart=${INSTALL_ROOT}/node/bin/node server.js
+${RELOAD_DIRECTIVE}
 Restart=on-failure
 RestartSec=5
 User=speakeasy
@@ -781,9 +823,16 @@ WantedBy=multi-user.target
 UNIT
 
 if [[ "$DRY_RUN" -eq 0 && "$needs_privilege" -eq 1 ]]; then
-  chown -R root:speakeasy "${INSTALL_ROOT}/config" "${INSTALL_ROOT}/control"
-  chmod -R g-w,o-rwx "${INSTALL_ROOT}/config" "${INSTALL_ROOT}/control"
-  chmod -R g+rX "${INSTALL_ROOT}/config" "${INSTALL_ROOT}/control"
+  readable=("${INSTALL_ROOT}/config")
+  if [[ "$MODE" == cloud ]]; then
+    chown root:speakeasy "${INSTALL_ROOT}/control"
+    chmod 0750 "${INSTALL_ROOT}/control"
+  else
+    readable+=("${INSTALL_ROOT}/control")
+  fi
+  chown -R root:speakeasy "${readable[@]}"
+  chmod -R g-w,o-rwx "${readable[@]}"
+  chmod -R g+rX "${readable[@]}"
   chown -R speakeasy:speakeasy "$DATA_ROOT"
   systemctl daemon-reload
 fi
@@ -795,6 +844,10 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   rm -f -- "$SWAP_JOURNAL"
   echo "Dry run complete; service start/restart skipped."
   exit 0
+fi
+
+if [[ "$MODE" == cloud ]]; then
+  systemctl enable --now speakeasy-cert-renew.timer
 fi
 
 if [[ "$ENABLE_NOW" -eq 1 ]]; then
