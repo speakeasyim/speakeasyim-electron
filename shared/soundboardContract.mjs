@@ -1,6 +1,10 @@
 import { assertDeclaredIdFields, nullableId, parseSequenceId, parseUuidId } from './idFamilyContract.mjs';
 
 export const SOUNDBOARD_SOUND_DELETED_DTO_FIELDS = Object.freeze(['soundId', 'roomId']);
+export const SOUNDBOARD_UPLOAD_DISABLED = Object.freeze({
+    code: 'SOUNDBOARD_DISABLED',
+    error: 'Turn on the soundboard in this room before uploading a sound.'
+});
 
 export function assertExactSoundboardSoundDeletedDTO(value, fieldName = 'SoundboardSoundDeletedDTO') {
     assertDeclaredIdFields(value, { soundId: parseSequenceId, roomId: nullableId(parseUuidId) }, fieldName);

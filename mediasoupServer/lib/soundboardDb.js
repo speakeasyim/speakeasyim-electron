@@ -133,11 +133,6 @@ export async function upsertSoundboardSettings(roomId, settings) {
     return settingsRowToDTO(row);
 }
 
-/**
- * Atomically check sound count and insert if under the limit.
- * Prevents TOCTOU race where two concurrent uploads both pass the count check.
- * @returns {Object|null} The created sound, or null if limit reached
- */
 export async function createSoundboardSoundUnderCurrentPolicy({ roomId, name, fileName, mimeType, fileSize, durationMs, audioData, uploadedBy }) {
     if (typeof roomId !== 'string' || roomId.trim() !== roomId || roomId.length === 0) {
         throw new Error('createSoundboardSoundUnderCurrentPolicy requires canonical roomId');
@@ -165,6 +160,9 @@ export async function createSoundboardSoundUnderCurrentPolicy({ roomId, name, fi
             settingsQuery = settingsQuery.forUpdate();
         }
         const settings = settingsRowToDTO(await settingsQuery.executeTakeFirstOrThrow());
+        if (!settings.enabled) {
+            return { rejection: 'disabled', settings, sound: null };
+        }
         if (fileSize > settings.maxFileSizeBytes) {
             return { rejection: 'file_size', settings, sound: null };
         }

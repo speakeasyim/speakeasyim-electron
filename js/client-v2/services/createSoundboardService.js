@@ -2,6 +2,7 @@ import { createSoundboardPanel } from './createSoundboardPanel.js';
 import { createSoundboardPlaybackEngine } from './createSoundboardPlaybackEngine.js';
 import { createOwnerScope } from '../shared/createOwnerScope.js';
 import { parseSequenceId } from '../../../shared/idFamilyContract.mjs';
+import { SOUNDBOARD_UPLOAD_DISABLED } from '../../../shared/soundboardContract.mjs';
 
 export const SOURCE = 'client-v2-owned-soundboard-service-and-panel';
 const PATH_CLASSIFICATION = SOURCE;
@@ -588,6 +589,7 @@ export function createSoundboardService(options = {}) {
         try {
             return await owner.scope.run('upload', async scope => {
                 const settings = getSoundboardState().settings || normalizeSettings(DEFAULT_SETTINGS);
+                if (!settings.enabled) throw new Error(SOUNDBOARD_UPLOAD_DISABLED.error);
                 const maxSize = normalizeNumber(settings.maxFileSizeBytes, DEFAULT_SETTINGS.maxFileSizeBytes);
                 if (Number(file.size || 0) > maxSize) {
                     throw new Error(`File too large (max ${Math.round(maxSize / 1024)}KB)`);
@@ -600,6 +602,10 @@ export function createSoundboardService(options = {}) {
                 uploadControllers.add(controller);
                 try {
                     const resolvedDurationMs = await scope.wait('upload-decode', () => engine.decodeDurationMs(file));
+                    const current = getSoundboardState();
+                    if (current.currentRoomId === destination.roomId && current.settings?.enabled === false) {
+                        throw new Error(SOUNDBOARD_UPLOAD_DISABLED.error);
+                    }
                     if (!resolvedDurationMs || resolvedDurationMs <= 0) throw new Error('Could not determine audio duration');
                     if (resolvedDurationMs > settings.maxDurationMs) {
                         throw new Error(`Duration exceeds limit (${settings.maxDurationMs}ms)`);

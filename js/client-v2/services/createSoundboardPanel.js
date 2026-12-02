@@ -388,6 +388,9 @@ export function createSoundboardPanel({
         renderPanelVisibility();
         renderSounds();
         const settingsReady = hasCurrentRoomSettings();
+        const uploadsDisabled = !settingsReady || !getSoundboardState().settings.enabled;
+        if (elements.uploadBtn) elements.uploadBtn.disabled = uploadsDisabled;
+        if (elements.fileInput) elements.fileInput.disabled = uploadsDisabled;
         if (elements.settingsBtn) {
             elements.settingsBtn.disabled = !settingsReady;
         }
@@ -410,7 +413,7 @@ export function createSoundboardPanel({
         const generation = roomIntentGeneration;
         const file = event?.target?.files?.[0] || null;
         if (elements.fileInput) elements.fileInput.value = '';
-        if (!file || !roomId || !isCurrentRoomIntent(generation, roomId)) return;
+        if (!file || !roomId || elements.fileInput.disabled || !isCurrentRoomIntent(generation, roomId)) return;
         const name = String(file.name || 'sound').replace(/\.[^.]+$/, '') || 'sound';
 
         try {
@@ -440,6 +443,7 @@ export function createSoundboardPanel({
 
         if (elements.uploadBtn) {
             const handler = () => {
+                if (elements.uploadBtn.disabled) return;
                 pendingUploadRoomId = normalizeString(getCurrentRoomId());
                 if (!pendingUploadRoomId) return;
                 elements.fileInput?.click?.();
