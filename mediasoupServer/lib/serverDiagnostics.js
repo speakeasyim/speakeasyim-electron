@@ -2,6 +2,7 @@ import { filterRoomTelemetryRows } from './conversationAccessService.js';
 import { cpus, loadavg } from 'os';
 import { monitorEventLoopDelay } from 'perf_hooks';
 import runtime from '../serverRuntime.js';
+import { countRoomMedia, isActiveMonitoringRoom } from './monitoringRoomStats.js';
 import { allRooms } from './mediasoup/roomManager.js';
 import { peerConnections } from './mediasoup/peerManager.js';
 import { getWorkerStats, getWorkers, getWorkerResourceUsageWithTiming } from './mediasoup/workers.js';
@@ -40,7 +41,7 @@ let samplerState = Object.freeze({
 let rawConnectionCache = null;
 let telemetryCache = {
     fetchedAt: 0,
-    value: createEmptyTelemetrySummary()
+    value: { rooms: [], status: 'ok' }
 };
 let history = [];
 let lastCpuSample = {
@@ -66,19 +67,6 @@ function reportCollectionFailure(message, error, details = {}) {
         ...details,
         error: error?.message || String(error)
     }));
-}
-
-function createEmptyTelemetrySummary() {
-    return {
-        activeSessions: 0,
-        storedSessions: 0,
-        storedSnapshots: 0,
-        storedEvents: 0,
-        avgFrameRate: 0,
-        totalHitches: 0,
-        totalStreamSeconds: 0,
-        status: 'ok'
-    };
 }
 
 function toFiniteNumber(value, fallback = 0) {
@@ -148,55 +136,23 @@ function isScreenShareProducer(producer) {
     return producer?.appData?.share === true;
 }
 
-function collectRoomTopology() {
-    const roomSummaries = [];
-    let totalPeers = 0;
-    let totalProducers = 0;
-    let totalConsumers = 0;
-    let activeRooms = 0;
-    let activeScreenShares = 0;
-
-    for (const [roomId, room] of allRooms.entries()) {
-        const peerCount = room?._peers?.size || 0;
-        const producerEntries = Array.from(room?._producers?.values?.() || []);
-        const producerCount = producerEntries.length;
-        const consumerCount = room?._consumers?.size || 0;
-
-        if (peerCount === 0 && producerCount === 0 && consumerCount === 0) {
-            continue;
-        }
-
-        const screenShareCount = producerEntries.reduce((count, producer) => {
-            return count + (isScreenShareProducer(producer) ? 1 : 0);
-        }, 0);
-
-        roomSummaries.push({
+async function collectRoomSamples() {
+    return Promise.all(Array.from(allRooms, async ([roomId, room]) => {
+        const producers = Array.from(room._producers?.values() ?? []);
+        const summary = {
             roomId,
-            roomName: room?._roomName || roomId,
-            peerCount,
-            producerCount,
-            consumerCount,
-            screenShareCount
-        });
-
-        totalPeers += peerCount;
-        totalProducers += producerCount;
-        totalConsumers += consumerCount;
-        activeRooms += 1;
-        activeScreenShares += screenShareCount;
-    }
-
-    return {
-        roomSummaries,
-        aggregate: {
-            totalRooms: allRooms.size,
-            activeRooms,
-            totalPeers,
-            totalProducers,
-            totalConsumers,
-            activeScreenShares
-        }
-    };
+            roomName: room._roomName || roomId,
+            peerCount: room._peers?.size ?? 0,
+            producerCount: producers.length,
+            consumerCount: room._consumers?.size ?? 0,
+            screenShareCount: producers.filter(isScreenShareProducer).length
+        };
+        const [producerAggregate, consumerAggregate] = await Promise.all([
+            collectProducerMediaAggregate(room),
+            collectConsumerMediaAggregate(room)
+        ]);
+        return { summary, conversationRoomId: room._isCallRoom ? room._conversationRoomId : null, producerAggregate, consumerAggregate };
+    }));
 }
 
 async function collectProducerMediaAggregate(room) {
@@ -283,24 +239,7 @@ async function collectConsumerMediaAggregate(room) {
     });
 }
 
-async function collectMediaAggregate(roomSummaries) {
-    const activeRoomIds = new Set(roomSummaries.map((room) => room.roomId));
-    const activeRooms = Array.from(allRooms.entries())
-        .filter(([roomId]) => activeRoomIds.has(roomId))
-        .map(([, room]) => room);
-
-    const mediaAggregates = await Promise.all(activeRooms.map(async (room) => {
-        const [producerAggregate, consumerAggregate] = await Promise.all([
-            collectProducerMediaAggregate(room),
-            collectConsumerMediaAggregate(room)
-        ]);
-
-        return {
-            producerAggregate,
-            consumerAggregate
-        };
-    }));
-
+function sumMediaSamples(mediaAggregates) {
     const totals = {
         producerBitrateBps: 0,
         consumerBitrateBps: 0,
@@ -369,33 +308,10 @@ async function getTelemetrySummary(nowMs = Date.now()) {
     }
 
     try {
-        const [stats, aggregate, activeSessions] = await Promise.all([
-            telemetryDb.getTelemetryStats(),
-            telemetryDb.getAggregateStats(),
-            telemetryDb.getActiveSessions()
-        ]);
-
-        telemetryCache = {
-            fetchedAt: nowMs,
-            value: {
-                activeSessions: Array.isArray(activeSessions) ? activeSessions.length : 0,
-                storedSessions: toCount(stats?.sessions),
-                storedSnapshots: toCount(stats?.snapshots),
-                storedEvents: toCount(stats?.events),
-                avgFrameRate: roundTo(aggregate?.performance?.avgFrameRate || 0, 1),
-                totalHitches: toCount(aggregate?.hitches?.total),
-                totalStreamSeconds: toCount(aggregate?.sessions?.totalStreamSeconds),
-                status: 'ok'
-            }
-        };
-    } catch {
-        telemetryCache = {
-            fetchedAt: nowMs,
-            value: {
-                ...createEmptyTelemetrySummary(),
-                status: 'unavailable'
-            }
-        };
+        telemetryCache = { fetchedAt: nowMs, value: { rooms: await telemetryDb.getTelemetryRoomStats(), status: 'ok' } };
+    } catch (error) {
+        reportCollectionFailure('Telemetry summary unavailable', error);
+        telemetryCache = { fetchedAt: nowMs, value: { rooms: [], status: 'unavailable' } };
     }
 
     return telemetryCache.value;
@@ -431,14 +347,15 @@ function snapshotErrorRates(nowMs = Date.now()) {
     };
 }
 
-function buildHistorySample(snapshot) {
+function collectHistorySample(snapshot) {
     return {
         timestamp: snapshot.timestamp,
         nodeCpuPercent: snapshot.system.nodeCpuPercent,
         totalMemoryMb: snapshot.system.totalMemoryMb,
-        websocketClients: snapshot.connections.websocketClients,
-        activeRooms: snapshot.rooms.active,
-        totalProducerBitrateMbps: roundTo(snapshot.media.totalProducerBitrateBps / 1000000, 2),
+        socketRoomIds: snapshot.connections.filter(peer => peer.websocket).map(peer => peer.roomIds),
+        rooms: snapshot.roomSamples.filter(row => isActiveMonitoringRoom(row.summary)).map(row => ({
+            roomId: row.summary.roomId, conversationRoomId: row.conversationRoomId, producerBitrateBps: row.producerAggregate.producerBitrateBps
+        })),
         errorRatePerMinute: snapshot.errors.perMinute,
         eventLoopLagMs: snapshot.system.eventLoopLagMs,
         eventLoopDelayMaxMs: snapshot.system.eventLoopDelay.maxMs,
@@ -473,8 +390,7 @@ async function collectServerDiagnosticsSnapshot() {
     const eventLoopDelay = readEventLoopDelayWindow();
     const eventLoopLagMs = eventLoopDelay.meanMs;
 
-    const topology = collectRoomTopology();
-    const mediaTotals = await collectMediaAggregate(topology.roomSummaries);
+    const roomSamples = await collectRoomSamples();
     const nodeMemory = process.memoryUsage();
     const workerMemoryMb = roundTo(
         workerStats.reduce((sum, worker) => sum + (toFiniteNumber(worker.memoryRss) / 1024 / 1024), 0),
@@ -487,19 +403,12 @@ async function collectServerDiagnosticsSnapshot() {
     const maxWorkerCpuPercent = workerStats.length > 0
         ? roundTo(Math.max(...workerStats.map((worker) => toFiniteNumber(worker.cpuPercent))), 1)
         : 0;
-    const avgProducerScore = mediaTotals.producerScoreCount > 0
-        ? roundTo(mediaTotals.producerScoreSum / mediaTotals.producerScoreCount, 1)
-        : null;
-    const avgConsumerScore = mediaTotals.consumerScoreCount > 0
-        ? roundTo(mediaTotals.consumerScoreSum / mediaTotals.consumerScoreCount, 1)
-        : null;
-    const authenticatedPeers = peerConnections.size;
-    const connectedUsers = new Set(
-        Array.from(peerConnections.values())
-            .map((peer) => peer?.user?.id)
-            .filter(Boolean)
-    ).size;
-    const websocketClients = runtime.fastify?.websocketServer?.clients?.size || authenticatedPeers;
+    const clients = runtime.fastify?.websocketServer?.clients;
+    const connections = Array.from(peerConnections.values(), peer => ({
+        userId: peer.user?.id,
+        roomIds: [...new Set([peer.roomId, ...peer.mediaPeers.values()].filter(Boolean))],
+        websocket: clients ? clients.has(peer.socket) : true
+    }));
     const errors = snapshotErrorRates(nowMs);
 
     return {
@@ -523,36 +432,8 @@ async function collectServerDiagnosticsSnapshot() {
                 externalMb: bytesToMb(nodeMemory.external)
             }
         },
-        connections: {
-            websocketClients,
-            authenticatedPeers,
-            connectedUsers
-        },
-        rooms: {
-            total: topology.aggregate.totalRooms,
-            active: topology.aggregate.activeRooms,
-            totalPeers: topology.aggregate.totalPeers,
-            totalProducers: topology.aggregate.totalProducers,
-            totalConsumers: topology.aggregate.totalConsumers,
-            activeScreenShares: topology.aggregate.activeScreenShares,
-            summaries: topology.roomSummaries
-        },
-        media: {
-            totalProducerBitrateBps: mediaTotals.producerBitrateBps,
-            totalConsumerBitrateBps: mediaTotals.consumerBitrateBps,
-            avgProducerScore,
-            avgConsumerScore,
-            totalPacketsLost: mediaTotals.totalPacketsLost,
-            totalPliCount: mediaTotals.totalPliCount,
-            health: determineMediaHealth({
-                eventLoopLagMs,
-                avgProducerScore,
-                avgConsumerScore,
-                totalPacketsLost: mediaTotals.totalPacketsLost,
-                producerCount: topology.aggregate.totalProducers,
-                consumerCount: topology.aggregate.totalConsumers
-            })
-        },
+        connections,
+        roomSamples,
         database,
         telemetry,
         errors
@@ -575,7 +456,7 @@ export function collectAndStoreSnapshot() {
             }
             if (generation === samplerGeneration) {
                 latestSnapshot = snapshot;
-                history.push(buildHistorySample(snapshot));
+                history.push(collectHistorySample(snapshot));
                 if (history.length > SERVER_DIAGNOSTICS_MAX_HISTORY_SAMPLES) {
                     history = history.slice(-SERVER_DIAGNOSTICS_MAX_HISTORY_SAMPLES);
                 }
@@ -648,7 +529,7 @@ export function stopServerDiagnosticsSampler() {
     samplerState = updateSamplerState(samplerState, { schedule: 'stopped' });
 }
 
-export async function getServerDiagnosticsFeed(options = {}) {
+export async function getServerDiagnosticsSamples(options = {}) {
     const {
         historyLimit = SERVER_DIAGNOSTICS_DEFAULT_HISTORY_LIMIT
     } = options;
@@ -661,12 +542,12 @@ export async function getServerDiagnosticsFeed(options = {}) {
 
     const normalizedHistoryLimit = normalizeHistoryLimit(historyLimit);
 
-    return assertServerDiagnosticsFeed({
+    return {
         intervalMs: SERVER_DIAGNOSTICS_SAMPLE_INTERVAL_MS,
         snapshot: latestSnapshot,
         history: history.slice(-normalizedHistoryLimit),
         sampler: Object.freeze({ ...samplerState })
-    });
+    };
 }
 
 export function recordServerDiagnosticsError(type = 'process') {
@@ -882,8 +763,97 @@ export function getCorrelationSnapshot() {
     });
 }
 
+function projectDiagnosticsSnapshot(snapshot, visibleIds) {
+    const { roomSamples, telemetry, connections, ...systemSnapshot } = snapshot;
+    const visibleRooms = roomSamples.filter(row => visibleIds.has(row.summary.roomId));
+    const summaries = visibleRooms.map(row => row.summary).filter(isActiveMonitoringRoom);
+    const counts = countRoomMedia(summaries);
+    const mediaTotals = sumMediaSamples(visibleRooms);
+    const eventLoopLagMs = snapshot.system.eventLoopLagMs;
+    const avgProducerScore = mediaTotals.producerScoreCount > 0
+        ? roundTo(mediaTotals.producerScoreSum / mediaTotals.producerScoreCount, 1)
+        : null;
+    const avgConsumerScore = mediaTotals.consumerScoreCount > 0
+        ? roundTo(mediaTotals.consumerScoreSum / mediaTotals.consumerScoreCount, 1)
+        : null;
+    const visibleConnections = connections.filter(peer => peer.roomIds.some(id => visibleIds.has(id)));
+    const stream = telemetryDb.sumTelemetryRoomStats(telemetry.rooms.filter(room => visibleIds.has(room.room_id)));
+    return {
+        ...systemSnapshot,
+        connections: {
+            websocketClients: visibleConnections.filter(peer => peer.websocket).length,
+            authenticatedPeers: visibleConnections.length,
+            connectedUsers: new Set(visibleConnections.map(peer => peer.userId).filter(Boolean)).size
+        },
+        rooms: {
+            total: visibleRooms.length,
+            active: summaries.length,
+            ...counts,
+            activeScreenShares: summaries.reduce((sum, room) => sum + room.screenShareCount, 0),
+            summaries
+        },
+        media: {
+            totalProducerBitrateBps: mediaTotals.producerBitrateBps,
+            totalConsumerBitrateBps: mediaTotals.consumerBitrateBps,
+            avgProducerScore,
+            avgConsumerScore,
+            totalPacketsLost: mediaTotals.totalPacketsLost,
+            totalPliCount: mediaTotals.totalPliCount,
+            health: determineMediaHealth({
+                eventLoopLagMs,
+                avgProducerScore,
+                avgConsumerScore,
+                totalPacketsLost: mediaTotals.totalPacketsLost,
+                producerCount: counts.totalProducers,
+                consumerCount: counts.totalConsumers
+            })
+        },
+        telemetry: {
+            activeSessions: stream.activeSessions,
+            storedSessions: stream.sessions,
+            storedSnapshots: stream.snapshots,
+            storedEvents: stream.events,
+            avgFrameRate: stream.frameRateCount ? roundTo(stream.frameRateSum / stream.frameRateCount, 1) : 0,
+            totalHitches: stream.totalHitches,
+            totalStreamSeconds: stream.totalStreamSeconds,
+            status: telemetry.status
+        }
+    };
+}
+
 export async function filterServerDiagnosticsFeedForViewer(userId, feed) {
-    if (feed.snapshot === null) return feed;
-    const summaries = await filterRoomTelemetryRows(userId, feed.snapshot.rooms.summaries, 'roomId');
-    return { ...feed, snapshot: { ...feed.snapshot, rooms: { ...feed.snapshot.rooms, summaries } } };
+    if (feed.snapshot === null) return { ...feed, history: [] };
+    const ids = new Set();
+    const callConversations = new Map();
+    function addSampleRoom(roomId, conversationRoomId) {
+        ids.add(roomId);
+        if (conversationRoomId !== null) callConversations.set(roomId, conversationRoomId);
+    }
+    for (const room of feed.snapshot.roomSamples) addSampleRoom(room.summary.roomId, room.conversationRoomId);
+    for (const peer of feed.snapshot.connections) {
+        for (const roomId of peer.roomIds) ids.add(roomId);
+    }
+    for (const room of feed.snapshot.telemetry.rooms) ids.add(room.room_id);
+    for (const sample of feed.history) {
+        for (const room of sample.rooms) addSampleRoom(room.roomId, room.conversationRoomId);
+        for (const roomIds of sample.socketRoomIds) {
+            for (const roomId of roomIds) ids.add(roomId);
+        }
+    }
+    const visible = await filterRoomTelemetryRows(userId, Array.from(ids, roomId => ({ roomId })), 'roomId', callConversations);
+    const visibleIds = new Set(visible.map(row => row.roomId));
+    const history = feed.history.map(({ rooms, socketRoomIds, ...sample }) => {
+        const active = rooms.filter(room => visibleIds.has(room.roomId));
+        return {
+            ...sample,
+            websocketClients: socketRoomIds.filter(ids => ids.some(id => visibleIds.has(id))).length,
+            activeRooms: active.length,
+            totalProducerBitrateMbps: roundTo(active.reduce((sum, room) => sum + room.producerBitrateBps, 0) / 1000000, 2)
+        };
+    });
+    return assertServerDiagnosticsFeed({ ...feed, snapshot: projectDiagnosticsSnapshot(feed.snapshot, visibleIds), history });
+}
+
+export async function getServerDiagnosticsFeed(userId, options) {
+    return filterServerDiagnosticsFeedForViewer(userId, await getServerDiagnosticsSamples(options));
 }

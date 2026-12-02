@@ -1,5 +1,5 @@
-import { filterRoomTelemetryRows } from '../../lib/conversationAccessService.js';
-import { filterServerDiagnosticsFeedForViewer } from '../../lib/serverDiagnostics.js';
+import { collectMonitoringRooms, countRoomMedia, isActiveMonitoringRoom, scopeWorkerRouterCounts } from '../../lib/monitoringRoomStats.js';
+import { canViewRoomTelemetry, filterRoomTelemetryRows } from '../../lib/conversationAccessService.js';
 import { httpIdValidation } from './shared/httpValidation.js';
 import { parseBetterAuthId, parseUuidId, parseMediaRoomId } from '../../../shared/idFamilyContract.mjs';
 // Admin diagnostics routes: streaming telemetry, server diagnostics feed,
@@ -10,10 +10,16 @@ import { createPermissionChecker } from '../../lib/rbac.js';
 import { allRooms } from '../../lib/mediasoup/roomManager.js';
 import { getWorkers, getWorkerStats } from '../../lib/mediasoup/workers.js';
 import { memoizedImport } from './shared/memoizedImport.js';
-import { requireApiRoomAccess } from './shared/roomAccess.js';
 
 const loadTelemetryDb = memoizedImport(() => import('../../lib/telemetryDb.js'));
 const loadServerDiagnostics = memoizedImport(() => import('../../lib/serverDiagnostics.js'));
+
+async function requireMonitoringRoom(reply, { userId, roomId, surface }) {
+  const room = allRooms.get(roomId);
+  if (!room || !await canViewRoomTelemetry(userId, room, surface)) {
+    return reply.code(404).send({ error: 'Room not found' });
+  }
+}
 
 export function buildDiagnosticsRoutes({
   requireAuthHandler = requireAuth,
@@ -48,11 +54,12 @@ export function buildDiagnosticsRoutes({
     }, async (request, reply) => {
         try {
             const telemetryDb = await loadTelemetryDbHandler();
-            const dbStats = await telemetryDb.getTelemetryStats();
-            const aggregateStats = await telemetryDb.getAggregateStats();
+            const rooms = await filterRoomTelemetryRows(request.user.id, await telemetryDb.getTelemetryRoomStats(), 'room_id');
+            const { sessions, events, snapshots, summaries } = telemetryDb.sumTelemetryRoomStats(rooms);
+            const aggregateStats = await telemetryDb.getAggregateStats({ visibleRoomIds: rooms.map(room => room.room_id) });
 
             reply.send({
-                database: dbStats,
+                database: { sessions, events, snapshots, summaries },
                 aggregate: aggregateStats
             });
         } catch (err) {
@@ -72,8 +79,8 @@ export function buildDiagnosticsRoutes({
     }, async (request, reply) => {
         try {
             const telemetryDb = await loadTelemetryDbHandler();
-            const sessions = await telemetryDb.getActiveSessions();
-            reply.send({ sessions: await filterRoomTelemetryRows(request.user.id, sessions, 'room_id') });
+            const roomIds = await telemetryDb.getVisibleTelemetryRoomIds(request.user.id);
+            reply.send({ sessions: await telemetryDb.getActiveSessions(roomIds) });
         } catch (err) {
             request.log.error({ err: err }, 'Failed to fetch active sessions');
             reply.code(500).send({ error: 'Failed to fetch active sessions' });
@@ -94,7 +101,9 @@ export function buildDiagnosticsRoutes({
 
         try {
             const telemetryDb = await loadTelemetryDbHandler();
+            const visibleRoomIds = await telemetryDb.getVisibleTelemetryRoomIds(request.user.id);
             const result = await telemetryDb.getSessions({
+                visibleRoomIds,
                 limit: parseInt(limit),
                 offset: parseInt(offset),
                 userId: userId || null,
@@ -105,7 +114,7 @@ export function buildDiagnosticsRoutes({
                 minHitches: minHitches ? parseInt(minHitches) : null
             });
 
-            reply.send({ ...result, sessions: await filterRoomTelemetryRows(request.user.id, result.sessions, 'room_id') });
+            reply.send(result);
         } catch (err) {
             if (err?.code === 'TIMESTAMP_ZONE_REQUIRED') {
                 reply.code(400).send({ code: err.code, error: err.message });
@@ -193,7 +202,7 @@ export function buildDiagnosticsRoutes({
         try {
             const serverDiagnostics = await loadServerDiagnosticsHandler();
             const historyLimit = parseServerDiagnosticsHistoryLimit(request.query?.historyLimit, 36);
-            const payload = await filterServerDiagnosticsFeedForViewer(request.user.id, await serverDiagnostics.getServerDiagnosticsFeed({ historyLimit }));
+            const payload = await serverDiagnostics.getServerDiagnosticsFeed(request.user.id, { historyLimit });
 
             reply.send(payload);
         } catch (err) {
@@ -213,7 +222,7 @@ export function buildDiagnosticsRoutes({
         try {
             const serverDiagnostics = await loadServerDiagnosticsHandler();
             const historyLimit = parseServerDiagnosticsHistoryLimit(request.query?.limit, 36);
-            const payload = await filterServerDiagnosticsFeedForViewer(request.user.id, await serverDiagnostics.getServerDiagnosticsFeed({ historyLimit }));
+            const payload = await serverDiagnostics.getServerDiagnosticsFeed(request.user.id, { historyLimit });
 
             reply.send({
                 intervalMs: payload.intervalMs,
@@ -251,10 +260,11 @@ export function buildDiagnosticsRoutes({
                 closed: room._closed || false
             }));
 
+            const rooms = await filterRoomTelemetryRows(request.user.id, roomDiagnostics, 'roomId');
             reply.send({
                 timestamp: Date.now(),
-                roomCount: allRooms.size,
-                rooms: await filterRoomTelemetryRows(request.user.id, roomDiagnostics, 'roomId')
+                roomCount: rooms.length,
+                rooms
             });
         } catch (err) {
             request.log.error({ err: err }, 'Failed to fetch room diagnostics');
@@ -271,10 +281,9 @@ export function buildDiagnosticsRoutes({
                 rep.code(403).send({ error: 'Forbidden' });
                 return;
             }
-            await requireApiRoomAccess(rep, {
+            return requireMonitoringRoom(rep, {
                 userId: req.user.id,
                 roomId: req.params.roomId,
-                action: 'view',
                 surface: 'api.debug_room'
             });
         }]
@@ -366,7 +375,8 @@ export function buildDiagnosticsRoutes({
     }, async (request, reply) => {
         try {
             const workers = getWorkers();
-            const stats = await getWorkerStats();
+            const rooms = await filterRoomTelemetryRows(request.user.id, collectMonitoringRooms(), 'roomId');
+            const stats = scopeWorkerRouterCounts(await getWorkerStats(), rooms);
 
             reply.send({
                 timestamp: Date.now(),
@@ -395,7 +405,8 @@ export function buildDiagnosticsRoutes({
         }]
     }, async (request, reply) => {
         try {
-            const stats = await getWorkerStats();
+            const rooms = await filterRoomTelemetryRows(request.user.id, collectMonitoringRooms(), 'roomId');
+            const stats = scopeWorkerRouterCounts(await getWorkerStats(), rooms);
 
             if (stats.length === 0) {
                 reply.send({
@@ -434,10 +445,9 @@ export function buildDiagnosticsRoutes({
                 rep.code(403).send({ error: 'Forbidden' });
                 return;
             }
-            await requireApiRoomAccess(rep, {
+            return requireMonitoringRoom(rep, {
                 userId: req.user.id,
                 roomId: req.params.roomId,
-                action: 'view',
                 surface: 'api.monitoring_room_producers'
             });
         }]
@@ -509,10 +519,9 @@ export function buildDiagnosticsRoutes({
                 rep.code(403).send({ error: 'Forbidden' });
                 return;
             }
-            await requireApiRoomAccess(rep, {
+            return requireMonitoringRoom(rep, {
                 userId: req.user.id,
                 roomId: req.params.roomId,
-                action: 'view',
                 surface: 'api.monitoring_room_consumers'
             });
         }]
@@ -586,10 +595,9 @@ export function buildDiagnosticsRoutes({
                 rep.code(403).send({ error: 'Forbidden' });
                 return;
             }
-            await requireApiRoomAccess(rep, {
+            return requireMonitoringRoom(rep, {
                 userId: req.user.id,
                 roomId: req.params.roomId,
-                action: 'view',
                 surface: 'api.monitoring_room_transports'
             });
         }]
@@ -665,19 +673,7 @@ export function buildDiagnosticsRoutes({
             const workers = getWorkers();
             const workerStats = await getWorkerStats();
 
-            // Count totals across all rooms
-            let totalPeers = 0;
-            let totalProducers = 0;
-            let totalConsumers = 0;
-            let activeRooms = 0;
-
-            for (const room of allRooms.values()) {
-                const peerCount = room._peers?.size || 0;
-                if (peerCount > 0) activeRooms++;
-                totalPeers += peerCount;
-                totalProducers += room._producers?.size || 0;
-                totalConsumers += room._consumers?.size || 0;
-            }
+            const rooms = await filterRoomTelemetryRows(request.user.id, collectMonitoringRooms(), 'roomId');
 
             // Calculate worker averages
             const avgCpu = workerStats.length > 0
@@ -697,14 +693,10 @@ export function buildDiagnosticsRoutes({
                     totalMemoryMb
                 },
                 rooms: {
-                    total: allRooms.size,
-                    active: activeRooms
+                    total: rooms.length,
+                    active: rooms.filter(isActiveMonitoringRoom).length
                 },
-                media: {
-                    totalPeers,
-                    totalProducers,
-                    totalConsumers
-                },
+                media: countRoomMedia(rooms),
                 uptime: process.uptime(),
                 nodeMemory: process.memoryUsage()
             });

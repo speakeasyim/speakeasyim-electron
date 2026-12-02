@@ -1,5 +1,6 @@
 
-import { db, isPostgres } from './kyselyDb.js';
+import { filterRoomTelemetryRows } from './conversationAccessService.js';
+import { db, isPostgres, sql } from './kyselyDb.js';
 import { isoTimestamp, normalizeDate, parseZonedIsoInstant } from './serverDateTime.js';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -241,12 +242,22 @@ export async function endOrphanedActiveSessions() {
   return Number(result?.numUpdatedRows ?? 0);
 }
 
+export async function getVisibleTelemetryRoomIds(viewerId) {
+  const rooms = await db().selectFrom('stream_sessions').select('room_id').distinct().execute();
+  const visible = await filterRoomTelemetryRows(viewerId, rooms, 'room_id');
+  return visible.map(room => room.room_id);
+}
+
+function inVisibleRooms(query, field, roomIds) {
+  return roomIds.length ? query.where(field, 'in', roomIds) : query.where(sql`false`);
+}
+
 /**
  * Get active sessions (for monitoring dashboard)
  * @param {number} limit Max sessions to return
  * @returns {Promise<Array>} Active sessions
  */
-export async function getActiveSessions(limit = 100) {
+export async function getActiveSessions(roomIds, limit = 100) {
   const rows = await db()
     .selectFrom('stream_sessions as s')
     .leftJoin('user as u', 'u.id', 's.user_id')
@@ -263,6 +274,7 @@ export async function getActiveSessions(limit = 100) {
       'u.name as user_name',
       'r.name as room_name'
     ])
+    .$call(query => inVisibleRooms(query, 's.room_id', roomIds))
     .where('s.status', '=', 'active')
     .orderBy('s.started_at', 'desc')
     .limit(limit)
@@ -621,6 +633,7 @@ export async function generateHourlySummary(sessionId, hourStart) {
  * @returns {Promise<Object>} { sessions, total }
  */
 export async function getSessions({
+  visibleRoomIds,
   limit = 50,
   offset = 0,
   userId = null,
@@ -690,8 +703,8 @@ export async function getSessions({
   }
 
   const [countResult, sessions] = await Promise.all([
-    countQuery.executeTakeFirst(),
-    dataQuery.orderBy('s.started_at', 'desc').limit(limit).offset(offset).execute()
+    inVisibleRooms(countQuery, 'room_id', visibleRoomIds).executeTakeFirst(),
+    inVisibleRooms(dataQuery, 's.room_id', visibleRoomIds).orderBy('s.started_at', 'desc').limit(limit).offset(offset).execute()
   ]);
 
   return {
@@ -700,7 +713,7 @@ export async function getSessions({
   };
 }
 
-export async function getAggregateStats({ startDate = null, endDate = null } = {}) {
+export async function getAggregateStats({ visibleRoomIds, startDate = null, endDate = null } = {}) {
   const normalizedStartDate = startDate === null ? null : parseZonedIsoInstant(startDate, 'telemetry startDate');
   const normalizedEndDate = endDate === null ? null : parseZonedIsoInstant(endDate, 'telemetry endDate');
   let query = db()
@@ -718,7 +731,7 @@ export async function getAggregateStats({ startDate = null, endDate = null } = {
   if (normalizedStartDate) query = query.where('started_at', '>=', normalizedStartDate);
   if (normalizedEndDate) query = query.where('started_at', '<=', normalizedEndDate);
 
-  const stats = await query.executeTakeFirst();
+  const stats = await inVisibleRooms(query, 'room_id', visibleRoomIds).executeTakeFirst();
 
   // Get event type breakdown
   let eventQuery = db()
@@ -733,7 +746,7 @@ export async function getAggregateStats({ startDate = null, endDate = null } = {
   if (normalizedStartDate) eventQuery = eventQuery.where('s.started_at', '>=', normalizedStartDate);
   if (normalizedEndDate) eventQuery = eventQuery.where('s.started_at', '<=', normalizedEndDate);
 
-  const eventBreakdown = await eventQuery.execute();
+  const eventBreakdown = await inVisibleRooms(eventQuery, 's.room_id', visibleRoomIds).execute();
 
   // Get environment breakdown
   let envQuery = db()
@@ -749,7 +762,7 @@ export async function getAggregateStats({ startDate = null, endDate = null } = {
   if (normalizedStartDate) envQuery = envQuery.where('started_at', '>=', normalizedStartDate);
   if (normalizedEndDate) envQuery = envQuery.where('started_at', '<=', normalizedEndDate);
 
-  const envBreakdown = await envQuery.execute();
+  const envBreakdown = await inVisibleRooms(envQuery, 'room_id', visibleRoomIds).execute();
 
   return {
     sessions: {
@@ -803,6 +816,29 @@ export async function getAggregateStats({ startDate = null, endDate = null } = {
 
 const TELEMETRY_CLEANUP_BATCH_SIZE = 5000;
 
+function emptyCleanupCounts() {
+  return { sessions: 0, events: 0, snapshots: 0, summaries: 0, timedOutSessions: 0 };
+}
+
+async function deleteTelemetrySessions(trx, sessionIds) {
+  const deleteChildren = async (tableName) => {
+    const result = await trx.deleteFrom(tableName).where('session_id', 'in', sessionIds).executeTakeFirstOrThrow();
+    return Number(result.numDeletedRows);
+  };
+  const snapshots = await deleteChildren('stream_telemetry_snapshots');
+  const events = await deleteChildren('stream_telemetry_events');
+  const summaries = await deleteChildren('stream_telemetry_summaries');
+  const result = await trx.deleteFrom('stream_sessions')
+    .where('id', 'in', sessionIds)
+    .where('status', '!=', 'active')
+    .executeTakeFirstOrThrow();
+  const sessions = Number(result.numDeletedRows);
+  if (sessions !== sessionIds.length) {
+    throw createTelemetryError('TELEMETRY_CLEANUP_SESSION_COUNT_MISMATCH', 'telemetry cleanup candidate and deletion counts diverged');
+  }
+  return { sessions, events, snapshots, summaries };
+}
+
 export async function cleanOldTelemetry({ daysToKeep, actorId }) {
   if (!Number.isSafeInteger(daysToKeep) || daysToKeep < 1 || daysToKeep > TELEMETRY_CLEANUP_MAX_DAYS) {
     throw createTelemetryError('TELEMETRY_CLEANUP_VALIDATION_FAILED', `daysToKeep must be a safe integer from 1 through ${TELEMETRY_CLEANUP_MAX_DAYS}`);
@@ -810,99 +846,99 @@ export async function cleanOldTelemetry({ daysToKeep, actorId }) {
   const normalizedActorId = actorId === null
     ? null
     : requireCanonicalTelemetryString(actorId, 'telemetry cleanup actorId');
+  const visibleRoomIds = actorId === null ? null : await getVisibleTelemetryRoomIds(normalizedActorId);
   const cutoffDate = new Date();
   cutoffDate.setDate(cutoffDate.getDate() - daysToKeep);
-  const cutoffValue = cutoffDate;
   return db().transaction().execute(async (trx) => {
     const activeCutoff = new Date(Date.now() - TELEMETRY_ACTIVE_SESSION_MAX_AGE_MS);
     const timedOut = await trx
       .updateTable('stream_sessions')
+      .$if(visibleRoomIds !== null, query => inVisibleRooms(query, 'room_id', visibleRoomIds))
       .set({
         status: 'timeout',
         ended_at: new Date()
       })
       .where('status', '=', 'active')
       .where('started_at', '<=', activeCutoff)
-      .executeTakeFirst();
-    let candidatesQuery = trx
-      .selectFrom('stream_sessions')
-      .select(['id'])
-      .where('started_at', '<', cutoffValue)
-      .where('status', '!=', 'active')
-      .orderBy('id', 'asc')
-      .limit(TELEMETRY_CLEANUP_BATCH_SIZE);
-    if (isPostgres()) {
-      candidatesQuery = candidatesQuery.forUpdate();
+      .returning('room_id')
+      .execute();
+    const eligible = trx.selectFrom('stream_sessions')
+      .$if(visibleRoomIds !== null, query => inVisibleRooms(query, 'room_id', visibleRoomIds))
+      .where('started_at', '<', cutoffDate)
+      .where('status', '!=', 'active');
+    let candidates = eligible.select(['id', 'room_id']).orderBy('id', 'asc').limit(TELEMETRY_CLEANUP_BATCH_SIZE);
+    if (isPostgres()) candidates = candidates.forUpdate();
+    const sessions = await candidates.execute();
+    const countsByRoom = new Map();
+    for (const [roomId, rows] of Map.groupBy(sessions, row => row.room_id)) {
+      const counts = await deleteTelemetrySessions(trx, rows.map(row => row.id));
+      countsByRoom.set(roomId, { ...counts, timedOutSessions: 0 });
     }
-    const sessionsToDelete = await candidatesQuery.execute();
-    const sessionIds = sessionsToDelete.map((session) => session.id);
-    const deleteChildren = async (tableName) => {
-      if (sessionIds.length === 0) {
-        return 0;
-      }
-      const result = await trx
-        .deleteFrom(tableName)
-        .where('session_id', 'in', sessionIds)
-        .executeTakeFirst();
-      return Number(result.numDeletedRows || 0);
-    };
-    const snapshots = await deleteChildren('stream_telemetry_snapshots');
-    const events = await deleteChildren('stream_telemetry_events');
-    const summaries = await deleteChildren('stream_telemetry_summaries');
-    let sessions = 0;
-    if (sessionIds.length > 0) {
-      const result = await trx
-        .deleteFrom('stream_sessions')
-        .where('id', 'in', sessionIds)
-        .where('status', '!=', 'active')
-        .executeTakeFirst();
-      sessions = Number(result.numDeletedRows || 0);
+    for (const { room_id } of timedOut) {
+      if (!countsByRoom.has(room_id)) countsByRoom.set(room_id, emptyCleanupCounts());
+      countsByRoom.get(room_id).timedOutSessions += 1;
     }
-    if (sessions !== sessionIds.length) {
-      throw createTelemetryError('TELEMETRY_CLEANUP_SESSION_COUNT_MISMATCH', 'telemetry cleanup candidate and deletion counts diverged');
-    }
-    const hasMore = sessionIds.length === TELEMETRY_CLEANUP_BATCH_SIZE;
-    const deleted = {
-      sessions,
-      events,
-      snapshots,
-      summaries,
-      timedOutSessions: Number(timedOut.numUpdatedRows || 0)
-    };
-    await trx
-      .insertInto('audit_logs')
-      .values({
+
+    const hasMore = sessions.length === TELEMETRY_CLEANUP_BATCH_SIZE;
+    const remaining = hasMore ? await eligible.select('room_id').distinct().execute() : [];
+    const remainingRoomIds = new Set(remaining.map(row => row.room_id));
+    const deleted = emptyCleanupCounts();
+    if (!countsByRoom.size) countsByRoom.set(null, emptyCleanupCounts());
+    for (const [roomId, roomDeleted] of countsByRoom) {
+      for (const key of Object.keys(deleted)) deleted[key] += roomDeleted[key];
+      await trx.insertInto('audit_logs').values({
         id: uuidv4(),
         actor_id: normalizedActorId,
         actor_kind: normalizedActorId === null ? 'none' : 'account',
         action: 'TELEMETRY_CLEANUP',
         target_type: 'telemetry',
-        target_id: 'system',
-        data: JSON.stringify({ daysToKeep, deleted, hasMore })
-      })
-      .execute();
+        target_id: roomId ?? 'system',
+        data: JSON.stringify({ roomId, daysToKeep, deleted: roomDeleted, hasMore: remainingRoomIds.has(roomId) })
+      }).execute();
+    }
     return { deleted, hasMore };
   });
 }
 
-/**
- * Get database size statistics for telemetry tables
- * @returns {Promise<Object>} Size stats
- */
-export async function getTelemetryStats() {
-  const [sessions, events, snapshots, summaries] = await Promise.all([
-    db().selectFrom('stream_sessions').select(db().fn.count('id').as('count')).executeTakeFirst(),
-    db().selectFrom('stream_telemetry_events').select(db().fn.count('id').as('count')).executeTakeFirst(),
-    db().selectFrom('stream_telemetry_snapshots').select(db().fn.count('id').as('count')).executeTakeFirst(),
-    db().selectFrom('stream_telemetry_summaries').select(db().fn.count('id').as('count')).executeTakeFirst()
+export async function getTelemetryRoomStats() {
+  const childCounts = query => query
+    .innerJoin('stream_sessions as s', 's.id', 'child.session_id')
+    .select(['s.room_id', db().fn.countAll().as('count')]).groupBy('s.room_id').execute();
+  const [rooms, events, snapshots, summaries] = await Promise.all([
+    db().selectFrom('stream_sessions').groupBy('room_id').select(eb => [
+      'room_id',
+      eb.fn.countAll().as('sessions'),
+      eb.fn.countAll().filterWhere('status', '=', 'active').as('activeSessions'),
+      eb.fn.count('avg_frame_rate').as('frameRateCount'),
+      eb.fn.sum('avg_frame_rate').as('frameRateSum'),
+      eb.fn.sum('total_hitches').as('totalHitches'),
+      eb.fn.sum('duration_seconds').as('totalStreamSeconds')
+    ]).execute(),
+    childCounts(db().selectFrom('stream_telemetry_events as child')),
+    childCounts(db().selectFrom('stream_telemetry_snapshots as child')),
+    childCounts(db().selectFrom('stream_telemetry_summaries as child'))
   ]);
+  const countsByRoom = rows => new Map(rows.map(row => [row.room_id, Number(row.count)]));
+  const eventCounts = countsByRoom(events);
+  const snapshotCounts = countsByRoom(snapshots);
+  const summaryCounts = countsByRoom(summaries);
+  return rooms.map(room => ({
+    ...room,
+    events: eventCounts.get(room.room_id) ?? 0,
+    snapshots: snapshotCounts.get(room.room_id) ?? 0,
+    summaries: summaryCounts.get(room.room_id) ?? 0
+  }));
+}
 
-  return {
-    sessions: parseInt(sessions?.count || 0),
-    events: parseInt(events?.count || 0),
-    snapshots: parseInt(snapshots?.count || 0),
-    summaries: parseInt(summaries?.count || 0)
+export function sumTelemetryRoomStats(rooms) {
+  const totals = {
+    sessions: 0, events: 0, snapshots: 0, summaries: 0, activeSessions: 0,
+    frameRateCount: 0, frameRateSum: 0, totalHitches: 0, totalStreamSeconds: 0
   };
+  for (const room of rooms) {
+    for (const field of Object.keys(totals)) totals[field] += Number(room[field]);
+  }
+  return totals;
 }
 
 export default {
@@ -925,5 +961,5 @@ export default {
   getAggregateStats,
   // Cleanup
   cleanOldTelemetry,
-  getTelemetryStats
+  getTelemetryRoomStats
 };

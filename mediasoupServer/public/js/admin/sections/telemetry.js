@@ -381,7 +381,7 @@ async function cleanupTelemetry() {
         return;
     }
 
-    if (!confirm(`Are you sure you want to delete telemetry data older than ${days} days? This cannot be undone.`)) {
+    if (!confirm(`Delete telemetry older than ${days} days from rooms you can view? This cannot be undone.`)) {
         return;
     }
 

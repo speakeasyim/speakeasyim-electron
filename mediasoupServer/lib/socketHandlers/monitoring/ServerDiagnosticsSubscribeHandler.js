@@ -9,7 +9,7 @@ import Logger from '../../Logger.js';
 import { sendSocketMessage } from '../../socketMessageUtils.js';
 import { createPermissionChecker } from '../../rbac.js';
 import {
-    getServerDiagnosticsFeed,
+    getServerDiagnosticsSamples,
     filterServerDiagnosticsFeedForViewer,
     SERVER_DIAGNOSTICS_DEFAULT_HISTORY_LIMIT,
     SERVER_DIAGNOSTICS_MAX_HISTORY_SAMPLES,
@@ -136,7 +136,7 @@ async function broadcastDiagnosticsUpdate() {
     await broadcastServerDiagnosticsSubscribers({
         subscribers: diagnosticsSubscribers,
         permissionChecker: diagnosticsPermissionChecker,
-        getFeed: getServerDiagnosticsFeed,
+        getFeed: getServerDiagnosticsSamples,
         sendMessage: sendSocketMessage,
         removeSubscriber: removeServerDiagnosticsSubscriber,
         reportPermissionError: (details) => logger.error('Server diagnostics subscriber permission recheck failed', details),
@@ -296,7 +296,7 @@ export function requireServerDiagnosticsSubscriberSocketId(socket) {
 
 export class ServerDiagnosticsSubscribeHandler extends BaseHandler {
     constructor({
-        getFeed = getServerDiagnosticsFeed,
+        getFeed = getServerDiagnosticsSamples,
         permissionChecker = diagnosticsPermissionChecker
     } = {}) {
         super();
