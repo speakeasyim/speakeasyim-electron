@@ -1173,7 +1173,9 @@ export function createAppKernel(options = {}) {
     disposers.push(() => conversationTransport.stop());
     let commands = null;
     const pendingRoomOpenAnchorState = createPendingRoomOpenAnchorState();
+    let conversationNavigationOwner = null;
     const conversationRenderer = createConversationRenderer({
+        onViewportChanged: () => conversationNavigationOwner?.onViewportChanged(),
         store,
         runtimeObject,
         browserRuntime,
@@ -1511,7 +1513,6 @@ export function createAppKernel(options = {}) {
     });
     disposers.push(() => ghostConsumerEventOwner.stop());
     let conversationShellOwner = null;
-    let conversationNavigationOwner = null;
     const profileSessionEventOwner = createProfileSessionEventOwner({
         socketGateway,
         profileEngines: {

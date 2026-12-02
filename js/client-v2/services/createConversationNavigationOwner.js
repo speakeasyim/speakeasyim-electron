@@ -1,4 +1,4 @@
-import { EMPTY_MESSAGE_LIST, isMessageList, messageListRows, messageListLength } from '../core/appStore/messagesReducer.js';
+import { EMPTY_MESSAGE_LIST, findMessage, isMessageList, messageListRows, messageListLength } from '../core/appStore/messagesReducer.js';
 import { workerLossLogLevel, isExpectedPreconditionError } from '../shared/preconditionErrorCodes.js';
 import { conversationRemoteRefusal, isLocalHistoryConversation, conversationRemovedByAdmin, conversationClassificationRefused } from '../core/appStore/conversationsReducer.js';
 import { createForbiddenRoomDTOFieldSet } from '../../../shared/roomDtoForbiddenFields.mjs';
@@ -97,30 +97,6 @@ function isRoomMlsConversation(conversation) {
     return conversation?.encryptionMode === 'mls_v2';
 }
 
-function compareMessageIds(left, right) {
-    const normalizedLeft = normalizeId(left);
-    const normalizedRight = normalizeId(right);
-    if (!normalizedLeft && !normalizedRight) {
-        return 0;
-    }
-    if (!normalizedLeft) {
-        return -1;
-    }
-    if (!normalizedRight) {
-        return 1;
-    }
-    try {
-        const leftBigInt = BigInt(normalizedLeft);
-        const rightBigInt = BigInt(normalizedRight);
-        return leftBigInt === rightBigInt ? 0 : (leftBigInt > rightBigInt ? 1 : -1);
-    } catch (_error) {
-        return normalizedLeft.localeCompare(normalizedRight, undefined, {
-            numeric: true,
-            sensitivity: 'base'
-        });
-    }
-}
-
 function normalizeError(error) {
     return {
         name: error?.name || 'Error',
@@ -155,12 +131,15 @@ function validateBrowserRuntime(browserRuntime) {
         'querySelector',
         'querySelectorAll',
         'waitForNextFrame',
-        'scheduleTimeout',
-        'clearScheduledTimeout',
         'getComputedStyle',
+        'getViewportSize',
+        'isDocumentFocused',
+        'getDocumentVisibilityState',
         'escapeCssIdentifier',
         'addEventListener',
-        'removeEventListener'
+        'removeEventListener',
+        'addDocumentEventListener',
+        'removeDocumentEventListener'
     ];
     if (!browserRuntime || typeof browserRuntime !== 'object') {
         throw new Error('[ClientV2] createConversationNavigationOwner requires browserRuntime');
@@ -271,7 +250,6 @@ export function createConversationNavigationOwner(options = {}) {
         lastError: null,
         callCounts: Object.fromEntries(OWNED_METHODS.map((method) => [method, 0]))
     };
-    let installTimer = null;
     let lifecycleGeneration = 0;
     let started = false;
     let savedRoomsUnsubscribe = null;
@@ -282,17 +260,9 @@ export function createConversationNavigationOwner(options = {}) {
     let textRoomMlsReadyListenerActive = false;
     let textRoomMlsRebuildingListenerActive = false;
     let latestOpenSequence = 0;
-    // A room open gets exactly one visible-read-target window; when it
-    // closes without a qualifying row in the viewport (rows still rendering,
-    // or the open anchored into a run of system/security rows), the room
-    // stays armed here and the sweeper re-attempts the mark-read on later
-    // renders and scrolls while the room remains active.
-    let pendingViewportReadRoomId = null;
-    let viewportReadSweepTimer = null;
-    let viewportReadSweepInFlight = false;
+    let viewportRead = null;
     let viewportReadSweeperUnsubscribe = null;
     let viewportScrollListenerTarget = null;
-    let viewportReadShownUnread = Object.freeze({ roomId: null, count: 0 });
     function getState() {
         return store.getState();
     }
@@ -342,7 +312,7 @@ export function createConversationNavigationOwner(options = {}) {
         const rows = messageListRows(getRows(normalizedRoomId));
         const canonicalRowIds = new Set(
             rows
-                .filter((row) => isCanonicalEncryptedMessageCreateRow(row, normalizedRoomId))
+                .filter((row) => isReadableMessageRow(row, normalizedRoomId))
                 .map((row) => normalizeReadEventId(row.id))
                 .filter(Boolean)
         );
@@ -597,6 +567,7 @@ export function createConversationNavigationOwner(options = {}) {
             chatUI.scrollController?.savePosition?.(previousRoomId);
             chatUI.cleanupMediaAttachments?.();
         }
+        if (viewportRead?.roomId !== roomId) viewportRead = null;
         // chatUI.currentRoomId must be assigned before the store dispatch:
         // AppStore invokes subscribers synchronously, so any subscriber reading
         // chatUI during dispatch must already see the new active room.
@@ -682,7 +653,7 @@ export function createConversationNavigationOwner(options = {}) {
             if (!isOpenCurrent()) return recordStaleOpen(openSequence, 'saved-chat-tab-activated');
             const conversation = getConversation(normalizedRoomId);
             updateShellPresentation(chatUI, normalizedRoomId, { ...options, conversation, roomName: conversation.title });
-            disarmViewportReadSweeper(normalizedRoomId);
+            viewportRead = null;
             const result = await prepareLocalConversationOpen({ roomId: normalizedRoomId, limit: Number(options.limit || 50) });
             if (!isOpenCurrent()) return recordStaleOpen(openSequence, 'saved-history-prepared');
             if (result?.outcome === 'unavailable') return result;
@@ -690,6 +661,7 @@ export function createConversationNavigationOwner(options = {}) {
             return roomMlsStateAvailable(getState().conversations);
         };
         const completeRefusedOpen = async (refusal) => {
+            if (viewportRead?.roomId === normalizedRoomId && isOpenCurrent()) viewportRead = null;
             const knownConversation = getConversation(normalizedRoomId);
             publishOpenRefusal(openSequence, normalizedRoomId, refusal);
             if (knownConversation && refusal.code === CONVERSATION_ACCESS_DENIED_CODE) return await completeSavedOpen();
@@ -722,6 +694,7 @@ export function createConversationNavigationOwner(options = {}) {
             conversation
         });
         const completeLocalOpen = async () => {
+            viewportRead = null;
             const result = await prepareLocalConversationOpen({ roomId: normalizedRoomId, limit: Number(options.limit || 50) });
             if (!isOpenCurrent()) return recordStaleOpen(openSequence, 'local-history-prepared');
             retainOperationAnchor = true;
@@ -783,11 +756,13 @@ export function createConversationNavigationOwner(options = {}) {
             const result = await loadConversationSnapshot({ roomId: normalizedRoomId, limit: Number(options.limit || 50), signal: synchronization.signal });
             if (!isOpenCurrent()) return recordStaleOpen(openSequence, 'active-history-refreshed');
             if (result?.outcome === 'refused') return await completeRefusedOpen(result);
+            const read = await markVisibleAsRead(chatUI, normalizedRoomId);
+            if (!isOpenCurrent()) return recordStaleOpen(openSequence, 'active-history-read');
+            if (read?.outcome === 'refused') return await completeRefusedOpen(read);
             return roomMlsStateAvailable(getState().conversations);
         }
         const readOptions = {
             method,
-            roomId: options.roomId || null,
             kind: options.kind || null,
             timeoutMs: Number(options.timeoutMs || 10000),
             source: shouldWaitForUnreadAnchor
@@ -1042,54 +1017,7 @@ export function createConversationNavigationOwner(options = {}) {
             throw error;
         }
         assertCurrentGeneration(generation, 'markAsRead MLS readiness');
-        const lastReadMessageId = await resolveReadTarget(normalizedRoomId, 2000, generation);
-        assertCurrentGeneration(generation, 'markAsRead target resolution');
-        if (!lastReadMessageId) {
-            logReadPipeline('[ClientV2] markAsRead skipped: no-visible-read-target', {
-                source: 'mark-as-read-command',
-                timeoutMs: 2000,
-                ...collectReadTargetDiagnostics(normalizedRoomId)
-            });
-            return {
-                roomId: normalizedRoomId,
-                source: SOURCE,
-                skipped: true,
-                reason: 'no-visible-read-target'
-            };
-        }
-        const activeRoomId = getActiveRoomId();
-        if (activeRoomId !== normalizedRoomId) {
-            const reason = activeRoomId ? 'stale-active-room' : 'no-active-room';
-            recordAction('markAsRead', 'markConversationRead', {
-                roomId: normalizedRoomId,
-                source: 'active-room-read-target-recheck'
-            }, {
-                skipped: true,
-                reason,
-                activeRoomId
-            }, null);
-            logReadPipeline(`[ClientV2] markAsRead skipped: ${reason}`, {
-                roomId: normalizedRoomId,
-                source: 'mark-as-read-command',
-                activeRoomId,
-                chatUiCurrentRoomId: normalizeId(getRuntimeChatServices(runtimeObject)?.currentRoomId)
-            });
-            return {
-                roomId: normalizedRoomId,
-                source: SOURCE,
-                skipped: true,
-                reason
-            };
-        }
-        await runCommand('markAsRead', 'markConversationRead', {
-            roomId: normalizedRoomId,
-            lastReadMessageId
-        });
-        return {
-            roomId: normalizedRoomId,
-            lastReadMessageId,
-            source: SOURCE
-        };
+        return await markVisibleAsRead(getRuntimeChatServices(runtimeObject), normalizedRoomId);
     }
 
     async function getUnreadCounts(payload = {}) {
@@ -1153,20 +1081,26 @@ export function createConversationNavigationOwner(options = {}) {
         await browserRuntime.waitForNextFrame();
     }
 
-    function getVisibleMessageIds(roomId) {
+    function getVisibleMessageIds(roomId, minimumId = 0) {
         const normalizedRoomId = normalizeId(roomId);
         if (!normalizedRoomId) {
             return [];
         }
         const container = browserRuntime.getElementById('messagesContainer') || null;
         const list = browserRuntime.getElementById('messagesList') || null;
-        if (!container || !list) {
+        if (!container || list?.dataset.roomId !== normalizedRoomId) {
             return [];
         }
         const containerRect = container.getBoundingClientRect();
+        const viewport = browserRuntime.getViewportSize();
+        const top = Math.max(0, containerRect.top);
+        const bottom = Math.min(viewport.height, containerRect.bottom);
+        const left = Math.max(0, containerRect.left);
+        const right = Math.min(viewport.width, containerRect.right);
+        if (bottom <= top || right <= left) return [];
         return Array.from(list.querySelectorAll('.message-item[data-message-id], [data-message-id]'))
             .filter((element) => {
-                if (normalizeId(element.dataset?.roomId) !== normalizedRoomId) {
+                if (element.dataset.roomId !== normalizedRoomId || Number(element.dataset.messageId) < minimumId) {
                     return false;
                 }
                 const rect = element.getBoundingClientRect();
@@ -1176,10 +1110,9 @@ export function createConversationNavigationOwner(options = {}) {
                     style.display !== 'none' &&
                     style.visibility !== 'hidden' &&
                     Number(style.opacity || 1) !== 0 &&
-                    rect.bottom > containerRect.top &&
-                    rect.top < containerRect.bottom;
+                    rect.bottom > top && rect.top < bottom &&
+                    rect.right > left && rect.left < right;
             })
-            .sort((left, right) => left.offsetTop - right.offsetTop)
             .map((element) => normalizeId(element.dataset?.messageId))
             .filter(Boolean);
     }
@@ -1196,7 +1129,7 @@ export function createConversationNavigationOwner(options = {}) {
         return normalized;
     }
 
-    function isCanonicalEncryptedMessageCreateRow(row, roomId) {
+    function isReadableMessageRow(row, roomId) {
         const normalizedRoomId = normalizeId(roomId);
         if (!normalizedRoomId || normalizeId(row?.roomId) !== normalizedRoomId) {
             return false;
@@ -1212,54 +1145,18 @@ export function createConversationNavigationOwner(options = {}) {
             typeof e2ee === 'object' &&
             !Array.isArray(e2ee) &&
             e2ee.eventKind === 'application' &&
-            e2ee.visibleEventType === 'message.create';
+            (e2ee.visibleEventType === 'message.create' || e2ee.visibleEventType === 'poll.create');
     }
 
-    function getVisibleReadTargetIds(roomId) {
-        const normalizedRoomId = normalizeId(roomId);
-        if (!normalizedRoomId) {
-            return [];
+    function getNewestVisibleReadTargetId(roomId, minimumId) {
+        const rows = getRows(roomId);
+        let newest = null;
+        for (const id of getVisibleMessageIds(roomId, minimumId)) {
+            if (Number(id) > Number(newest) && isReadableMessageRow(findMessage(rows, id), roomId)) {
+                newest = id;
+            }
         }
-        const visibleIds = new Set(
-            getVisibleMessageIds(normalizedRoomId)
-                .map(normalizeReadEventId)
-                .filter(Boolean)
-        );
-        if (visibleIds.size === 0) {
-            return [];
-        }
-        return messageListRows(getRows(normalizedRoomId))
-            .filter((row) => isCanonicalEncryptedMessageCreateRow(row, normalizedRoomId))
-            .map((row) => normalizeReadEventId(row.id))
-            .filter((messageId) => messageId && visibleIds.has(messageId))
-            .sort(compareMessageIds);
-    }
-
-    function getNewestVisibleReadTargetId(roomId) {
-        const targets = getVisibleReadTargetIds(roomId);
-        return targets.length > 0 ? targets[targets.length - 1] : null;
-    }
-
-    async function resolveReadTarget(roomId, timeoutMs = 2000, generation = lifecycleGeneration) {
-        const normalizedRoomId = normalizeId(roomId);
-        if (!normalizedRoomId) {
-            return null;
-        }
-        const immediateTarget = getNewestVisibleReadTargetId(normalizedRoomId);
-        if (immediateTarget) {
-            return immediateTarget;
-        }
-        return await waitForNewestVisibleReadTargetId(normalizedRoomId, timeoutMs, generation);
-    }
-
-    async function waitForNewestVisibleReadTargetId(roomId, timeoutMs = 2000, generation = lifecycleGeneration) {
-        const deadline = Date.now() + Math.max(0, Number(timeoutMs || 0));
-        let messageId = getNewestVisibleReadTargetId(roomId);
-        while (isCurrentGeneration(generation) && !messageId && Date.now() < deadline) {
-            await waitForNextFrame();
-            messageId = getNewestVisibleReadTargetId(roomId);
-        }
-        return messageId;
+        return newest;
     }
 
     function getAnchoredFirstUnreadMessageId(roomId) {
@@ -1301,247 +1198,111 @@ export function createConversationNavigationOwner(options = {}) {
         return anchoredMessageId;
     }
 
-    async function markVisibleAsRead(chatUI, roomId, options = {}) {
-        const accessRefusal = conversationRemoteRefusal(getConversation(roomId));
-        if (accessRefusal) return accessRefusal;
-        assertNoRoomCommandAliases(options, 'Conversation navigation owner markVisibleAsRead');
-        const normalizedRoomId = normalizeId(roomId);
-        if (!normalizedRoomId) {
-            throw new Error('[ClientV2] markVisibleAsRead requires roomId');
-        }
-        const generation = lifecycleGeneration;
-        assertCurrentGeneration(generation, 'markVisibleAsRead');
-        if (!resolveShellGateway(chatUI)?.isRequestReady()) {
-            pendingViewportReadRoomId = normalizedRoomId;
-            return { roomId: normalizedRoomId, skipped: true, reason: 'connection-unavailable' };
-        }
-        const conversation = getConversation(normalizedRoomId);
-        const unreadCount = Number(conversation?.unreadCount || 0);
-        if (Number.isFinite(unreadCount) && unreadCount <= 0) {
-            recordAction(options.method || 'markAsRead', 'markConversationRead', {
-                roomId: normalizedRoomId,
-                source: options.source || 'visible-read-target'
-            }, {
-                skipped: true,
-                reason: 'no-unread-messages'
-            }, null);
-            if (options.source !== 'viewport-read-sweeper') {
-                logReadPipeline('[ClientV2] markVisibleAsRead skipped: no-unread-messages', {
-                    roomId: normalizedRoomId,
-                    source: options.source || 'visible-read-target',
-                    conversationUnreadCount: unreadCount,
-                    shellUnreadCount: getUnreadCount(normalizedRoomId)
-                });
-            }
-            disarmViewportReadSweeper(normalizedRoomId);
-            return {
-                roomId: normalizedRoomId,
-                source: SOURCE,
-                skipped: true,
-                reason: 'no-unread-messages'
-            };
-        }
-        const lastReadMessageId = await resolveReadTarget(
-            normalizedRoomId,
-            Number(options.visibleTargetTimeoutMs ?? 2000),
-            generation
-        );
-        assertCurrentGeneration(generation, 'markVisibleAsRead target resolution');
-        if (!lastReadMessageId) {
-            recordAction(options.method || 'markAsRead', 'markConversationRead', {
-                roomId: normalizedRoomId,
-                source: options.source || 'visible-read-target'
-            }, {
-                skipped: true,
-                reason: 'no-visible-read-target'
-            }, null);
-            if (options.source !== 'viewport-read-sweeper') {
-                logReadPipeline('[ClientV2] markVisibleAsRead skipped: no-visible-read-target', {
-                    source: options.source || 'visible-read-target',
-                    timeoutMs: Number(options.visibleTargetTimeoutMs ?? 2000),
-                    ...collectReadTargetDiagnostics(normalizedRoomId)
-                });
-            }
-            armViewportReadSweeper(normalizedRoomId);
-            return null;
-        }
-
-        const activeRoomId = getActiveRoomId();
-        if (activeRoomId !== normalizedRoomId) {
-            const reason = activeRoomId ? 'stale-active-room' : 'no-active-room';
-            recordAction(options.method || 'markAsRead', 'markConversationRead', {
-                roomId: normalizedRoomId,
-                source: options.source || 'visible-read-target'
-            }, {
-                skipped: true,
-                reason,
-                activeRoomId
-            }, null);
-            logReadPipeline(`[ClientV2] markVisibleAsRead skipped: ${reason}`, {
-                roomId: normalizedRoomId,
-                source: options.source || 'visible-read-target',
-                activeRoomId,
-                chatUiCurrentRoomId: normalizeId(getRuntimeChatServices(runtimeObject)?.currentRoomId)
-            });
-            return {
-                roomId: normalizedRoomId,
-                source: SOURCE,
-                skipped: true,
-                reason
-            };
-        }
-
-        try {
-            await runCommand(options.method || 'markAsRead', 'markConversationRead', {
-                roomId: normalizedRoomId,
-                kind: options.kind || null,
-                lastReadMessageId,
-                timeoutMs: Number(options.timeoutMs || 10000)
-            });
-        } catch (error) {
-            if (resolveErrorCode(error) !== READ_TARGET_STALE_CODE) {
-                throw error;
-            }
-            logReadPipeline('[ClientV2] markVisibleAsRead reconciled stale read target', {
-                roomId: normalizedRoomId,
-                lastReadMessageId,
-                source: options.source || 'visible-read-target',
-                errorCode: READ_TARGET_STALE_CODE
-            });
-            armViewportReadSweeper(normalizedRoomId);
-            return {
-                roomId: normalizedRoomId,
-                source: SOURCE,
-                skipped: true,
-                reason: 'stale-read-target'
-            };
-        }
-        logReadPipeline('[ClientV2] markVisibleAsRead marked conversation read', {
-            roomId: normalizedRoomId,
-            lastReadMessageId,
-            source: options.source || 'visible-read-target'
-        });
-        disarmViewportReadSweeper(normalizedRoomId);
-        return {
-            roomId: normalizedRoomId,
-            lastReadMessageId,
-            source: SOURCE
-        };
-    }
-
     function armViewportReadSweeper(roomId) {
-        const normalizedRoomId = normalizeId(roomId);
-        if (!normalizedRoomId || isLocalHistoryConversation(getConversation(normalizedRoomId)) || getActiveRoomId() !== normalizedRoomId) {
-            return;
+        if (viewportRead?.roomId !== roomId) {
+            viewportRead = { roomId, acknowledgedId: 0, inFlight: null, pending: false };
         }
-        pendingViewportReadRoomId = normalizedRoomId;
+        return viewportRead;
     }
 
-    function disarmViewportReadSweeper(roomId) {
-        if (pendingViewportReadRoomId !== null && pendingViewportReadRoomId === normalizeId(roomId)) {
-            pendingViewportReadRoomId = null;
+    async function markVisibleAsRead(chatUI, roomId, options = {}) {
+        const refusal = conversationRemoteRefusal(getConversation(roomId));
+        if (refusal) return refusal;
+        if (roomId !== getActiveRoomId()) return { roomId, source: SOURCE, skipped: true, reason: 'stale-active-room' };
+        const context = armViewportReadSweeper(roomId);
+        return await flushViewportRead(context, chatUI, options);
+    }
+
+    async function readCurrentViewport(context, chatUI, options) {
+        const { roomId } = context;
+        if (context !== viewportRead || roomId !== getActiveRoomId()) {
+            return { roomId, source: SOURCE, skipped: true, reason: 'stale-active-room' };
         }
+        const conversation = getConversation(roomId);
+        const refusal = conversationRemoteRefusal(conversation);
+        if (refusal) return refusal;
+        if (!chatUI?.gateway?.isRequestReady()) {
+            return { roomId, source: SOURCE, skipped: true, reason: 'connection-unavailable' };
+        }
+        if (!browserRuntime.isDocumentFocused() || browserRuntime.getDocumentVisibilityState() !== 'visible') {
+            return { roomId, source: SOURCE, skipped: true, reason: 'window-inactive' };
+        }
+        const knownReadId = Number(normalizeReadEventId(conversation?.lastReadMessageId));
+        const minimumId = Math.max(
+            context.acknowledgedId + 1,
+            conversation?.unreadCount === 0 ? knownReadId + 1 : knownReadId
+        );
+        const lastReadMessageId = getNewestVisibleReadTargetId(roomId, minimumId);
+        if (!lastReadMessageId) {
+            if (options.source && !knownReadId && !context.acknowledgedId) {
+                logReadPipeline('[ClientV2] No visible read target on open', collectReadTargetDiagnostics(roomId));
+            }
+            return { roomId, source: SOURCE, skipped: true, reason: 'no-visible-read-target' };
+        }
+        try {
+            const response = await runCommand(options.method ?? 'markAsRead', 'markConversationRead', {
+                roomId, lastReadMessageId, kind: options.kind ?? null, timeoutMs: options.timeoutMs ?? 10000
+            });
+            if (response?.outcome === 'refused') return response;
+        } catch (error) {
+            if (resolveErrorCode(error) !== READ_TARGET_STALE_CODE) throw error;
+            logReadPipeline('[ClientV2] Visible read target is stale', { roomId, lastReadMessageId });
+            return { roomId, source: SOURCE, skipped: true, reason: 'stale-read-target' };
+        }
+        context.acknowledgedId = Number(lastReadMessageId);
+        return { roomId, lastReadMessageId, source: SOURCE };
+    }
+
+    function flushViewportRead(context, chatUI, options) {
+        if (context.inFlight) {
+            context.pending = true;
+            return context.inFlight;
+        }
+        context.inFlight = Promise.resolve().then(() => {
+            context.pending = false;
+            return readCurrentViewport(context, chatUI, options);
+        }).finally(() => {
+            context.inFlight = null;
+            if (context.pending && viewportRead === context) scheduleViewportReadSweep();
+        });
+        return context.inFlight;
     }
 
     function scheduleViewportReadSweep() {
-        if (pendingViewportReadRoomId === null || viewportReadSweepTimer !== null) {
-            return;
-        }
-        viewportReadSweepTimer = browserRuntime.scheduleTimeout(() => {
-            viewportReadSweepTimer = null;
-            runViewportReadSweep();
-        }, 300);
-    }
-
-    async function runViewportReadSweep() {
-        if (viewportReadSweepInFlight) {
-            return;
-        }
-        const roomId = pendingViewportReadRoomId;
-        if (roomId === null) {
-            return;
-        }
-        if (isLocalHistoryConversation(getConversation(roomId)) || getActiveRoomId() !== roomId) {
-            pendingViewportReadRoomId = null;
-            return;
-        }
-        const generation = lifecycleGeneration;
-        viewportReadSweepInFlight = true;
-        try {
-            // Immediate viewport check only — the sweeper re-fires on the
-            // next render or scroll, so it never needs the 2s rAF window.
-            await markVisibleAsRead(getRuntimeChatServices(runtimeObject), roomId, {
-                method: 'markAsRead',
-                source: 'viewport-read-sweeper',
-                visibleTargetTimeoutMs: 0
-            });
-        } catch (error) {
-            if (isCurrentGeneration(generation)) {
-                diagnostics.lastError = normalizeError(error);
-            }
-        } finally {
-            if (isCurrentGeneration(generation)) {
-                viewportReadSweepInFlight = false;
-            }
-        }
-    }
-
-    function readActiveRoomShownUnread(state = getState()) {
-        const roomId = normalizeId(state?.conversations?.activeRoomId);
-        if (!roomId) {
-            return Object.freeze({ roomId: null, count: 0 });
-        }
-        const count = Number(
-            state?.ui?.chatShell?.unreadByRoom?.[roomId] ??
-            state?.conversations?.byId?.[roomId]?.unreadCount ?? 0
-        );
-        return Object.freeze({ roomId, count });
-    }
-
-    function getViewportReadSweepSignature(state = getState()) {
-        const shown = readActiveRoomShownUnread(state);
-        if (!shown.roomId) {
-            return 'idle';
-        }
-        const rows = state?.messages?.byRoomId?.[shown.roomId];
-        return `${shown.roomId}:${messageListLength(rows ?? EMPTY_MESSAGE_LIST)}:${shown.count}`;
-    }
-
-    function handleViewportReadSignatureChanged() {
-        const previous = viewportReadShownUnread;
-        const shown = readActiveRoomShownUnread();
-        viewportReadShownUnread = shown;
-        if (shown.roomId !== null && shown.roomId === previous.roomId && shown.count > previous.count) {
-            armViewportReadSweeper(shown.roomId);
-        }
-        scheduleViewportReadSweep();
-    }
-
-    function handleViewportScrollForRead() {
-        scheduleViewportReadSweep();
+        const context = viewportRead;
+        if (!context || context.roomId !== getActiveRoomId()) return;
+        const alreadyRunning = Boolean(context.inFlight);
+        const request = flushViewportRead(context, getRuntimeChatServices(runtimeObject), {});
+        if (alreadyRunning) return;
+        request.catch(error => {
+            if (viewportRead === context) diagnostics.lastError = normalizeError(error);
+            const level = workerLossLogLevel(error);
+            if (logger?.client?.[level]) logger.client[level]('[ClientV2] Viewport read failed', error);
+            else console[level]('[ClientV2] Viewport read failed', error);
+        });
     }
 
     function startViewportReadSweeper() {
-        if (viewportReadSweeperUnsubscribe) {
-            return;
-        }
-        viewportReadShownUnread = readActiveRoomShownUnread();
         viewportReadSweeperUnsubscribe = store.subscribeSelector(
-            getViewportReadSweepSignature,
-            handleViewportReadSignatureChanged
+            state => state.ui?.chatShell?.unreadByRoom?.[state.conversations.activeRoomId] ?? 0,
+            (count, previousCount) => {
+                if (count > previousCount) scheduleViewportReadSweep();
+            }
         );
+        browserRuntime.addEventListener('focus', scheduleViewportReadSweep);
+        browserRuntime.addDocumentEventListener('visibilitychange', scheduleViewportReadSweep);
         bindViewportScrollListener();
     }
 
     function bindViewportScrollListener() {
-        if (viewportScrollListenerTarget) {
-            return;
-        }
         const container = browserRuntime.getElementById('messagesContainer');
+        if (container === viewportScrollListenerTarget) return;
+        viewportScrollListenerTarget?.removeEventListener('scroll', scheduleViewportReadSweep);
+        viewportScrollListenerTarget = null;
         if (!container || typeof container.addEventListener !== 'function') {
             return;
         }
-        container.addEventListener('scroll', handleViewportScrollForRead, { passive: true });
+        container.addEventListener('scroll', scheduleViewportReadSweep, { passive: true });
         viewportScrollListenerTarget = container;
     }
 
@@ -1551,19 +1312,12 @@ export function createConversationNavigationOwner(options = {}) {
             viewportReadSweeperUnsubscribe = null;
         }
         if (viewportScrollListenerTarget) {
-            viewportScrollListenerTarget.removeEventListener('scroll', handleViewportScrollForRead);
+            viewportScrollListenerTarget.removeEventListener('scroll', scheduleViewportReadSweep);
             viewportScrollListenerTarget = null;
         }
-        clearViewportReadContext();
-    }
-
-    function clearViewportReadContext() {
-        if (viewportReadSweepTimer !== null) {
-            browserRuntime.clearScheduledTimeout(viewportReadSweepTimer);
-            viewportReadSweepTimer = null;
-        }
-        pendingViewportReadRoomId = null;
-        viewportReadSweepInFlight = false;
+        browserRuntime.removeEventListener('focus', scheduleViewportReadSweep);
+        browserRuntime.removeDocumentEventListener('visibilitychange', scheduleViewportReadSweep);
+        viewportRead = null;
     }
 
     function findUnreadBadges(roomId) {
@@ -1872,7 +1626,7 @@ export function createConversationNavigationOwner(options = {}) {
     }
 
     function clearActiveConversationContext() {
-        clearViewportReadContext();
+        viewportRead = null;
         const pendingAnchor = pendingOpenAnchorState.getSnapshot();
         if (pendingAnchor) {
             pendingOpenAnchorState.clearAnchor(pendingAnchor);
@@ -1937,17 +1691,6 @@ export function createConversationNavigationOwner(options = {}) {
         browserRuntime.addEventListener(TEXT_ROOM_MLS_REBUILDING_EVENT, handleTextRoomMlsRebuilding);
         textRoomMlsRebuildingListenerActive = true;
         install();
-        if (installTimer === null && !viewportScrollListenerTarget) {
-            const retryInstall = () => {
-                installTimer = null;
-                bindViewportScrollListener();
-                refreshInstalledTargets();
-                if (started && !viewportScrollListenerTarget) {
-                    installTimer = browserRuntime.scheduleTimeout(retryInstall, 250);
-                }
-            };
-            installTimer = browserRuntime.scheduleTimeout(retryInstall, 250);
-        }
     }
 
     function stop() {
@@ -1983,10 +1726,6 @@ export function createConversationNavigationOwner(options = {}) {
             textRoomMlsRebuildingListenerActive = false;
         }
         stopViewportReadSweeper();
-        if (installTimer !== null) {
-            browserRuntime.clearScheduledTimeout(installTimer);
-            installTimer = null;
-        }
         refreshInstalledTargets();
     }
 
@@ -1994,6 +1733,11 @@ export function createConversationNavigationOwner(options = {}) {
         start,
         stop,
         install,
+        onViewportChanged() {
+            if (!started) return;
+            bindViewportScrollListener();
+            scheduleViewportReadSweep();
+        },
         synchronizeActiveConversation({ signal = null } = {}) {
             const roomId = getActiveRoomId();
             if (!roomId || !getConversation(roomId) || signal?.aborted) return Promise.resolve(null);
