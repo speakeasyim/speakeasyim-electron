@@ -5,6 +5,7 @@ export const SELF_HOST_DDNS_PROVIDER = Object.freeze({
   DUCKDNS: 'duckdns',
   DESEC: 'desec',
   DYNV6: 'dynv6',
+  DIGITALOCEAN: 'digitalocean',
   CLOUDFLARE: 'cloudflare'
 });
 
@@ -714,6 +715,90 @@ export function createCloudflareARecordUpdater(options = {}) {
   };
 }
 
+export async function digitalOceanRecordSet({ domain, token, apiBaseUrl = 'https://api.digitalocean.com/v2', fetchImpl = fetch, signal }) {
+  if (typeof token !== 'string' || !/^[!-~]+$/u.test(token)) {
+    throw new SelfHostedDdnsError('DigitalOcean DNS requires a scoped API token.');
+  }
+  const hostname = domain?.toLowerCase().replace(/\.$/u, '');
+  if (!hostname || hostname.length > 253 || !hostname.includes('.') || !hostname.split('.').every(label => /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/u.test(label))) {
+    throw new SelfHostedDdnsError('DigitalOcean DNS requires a fully qualified DNS name.');
+  }
+
+  async function request(endpoint, method = 'GET', body) {
+    const response = await fetchImpl(`${apiBaseUrl}${endpoint}`, {
+      method, redirect: 'error', signal: signal ?? AbortSignal.timeout(15_000),
+      headers: { authorization: `Bearer ${token}`, ...(body && { 'content-type': 'application/json' }) },
+      body: JSON.stringify(body)
+    });
+    if (!response.ok) {
+      throw new SelfHostedDdnsError(`DigitalOcean DNS ${method} ${endpoint} failed (HTTP ${response.status}). Check the zone and token scopes, then retry.`);
+    }
+    return response.status === 204 ? null : response.json();
+  }
+
+  async function list(endpoint, field, params = {}) {
+    const results = [];
+    for (let page = 1; ; page++) {
+      const query = new URLSearchParams({ ...params, page, per_page: 200 });
+      const data = await request(`${endpoint}?${query}`);
+      results.push(...data[field]);
+      if (!data.links?.pages?.next) return results;
+    }
+  }
+
+  const zones = await list('/domains', 'domains');
+  const zone = buildZoneCandidates(hostname).find(candidate => zones.some(entry => entry.name === candidate));
+  if (!zone) throw new SelfHostedDdnsError(`No DigitalOcean DNS zone covers ${hostname}. Add the zone and grant domain:read.`);
+  const name = hostname === zone ? '@' : hostname.slice(0, -(zone.length + 1));
+  const endpoint = `/domains/${encodeURIComponent(zone)}/records`;
+  const records = (await list(endpoint, 'domain_records', { name: hostname })).filter(record => record.name === name);
+  return {
+    name, records,
+    create: body => request(endpoint, 'POST', { ...body, name }),
+    update: (id, body) => request(`${endpoint}/${encodeURIComponent(id)}`, 'PATCH', body),
+    remove: id => request(`${endpoint}/${encodeURIComponent(id)}`, 'DELETE')
+  };
+}
+
+export async function syncDigitalOceanDnsRecord({ domain, ipv4, removeStaleAaaa = false, ...options }) {
+  if (!isValidIpv4Address(ipv4)) throw new SelfHostedDdnsError('DigitalOcean DNS requires a public IPv4 address.');
+  const set = await digitalOceanRecordSet({ domain, ...options });
+  const addresses = set.records.filter(record => record.type === 'A');
+  if (addresses.length > 1) throw new SelfHostedDdnsError(`Multiple A records exist for ${domain}. Keep one address record and retry.`);
+  const [current] = addresses;
+  const desired = { data: ipv4, ttl: 300 };
+  let status = SELF_HOST_DDNS_STATUS.UNCHANGED;
+  if (!current) {
+    await set.create({ type: 'A', ...desired });
+    status = SELF_HOST_DDNS_STATUS.CREATED;
+  } else if (current.data !== ipv4 || current.ttl !== desired.ttl) {
+    await set.update(current.id, desired);
+    status = SELF_HOST_DDNS_STATUS.UPDATED;
+  }
+  if (removeStaleAaaa) {
+    for (const record of set.records.filter(entry => entry.type === 'AAAA')) {
+      await set.remove(record.id);
+      if (status === SELF_HOST_DDNS_STATUS.UNCHANGED) status = SELF_HOST_DDNS_STATUS.UPDATED;
+    }
+  }
+  return buildResponse({ provider: 'digitalocean', hostname: domain, publicIp: ipv4, status, changed: status !== SELF_HOST_DDNS_STATUS.UNCHANGED });
+}
+
+export function createDigitalOceanARecordUpdater(options = {}) {
+  const hostname = normalizeHostname(options.hostname);
+  return {
+    provider: 'digitalocean', hostname,
+    async sync({ publicIp, signal, timeoutMs = options.timeoutMs } = {}) {
+      const timeout = createTimeoutSignal(timeoutMs, signal);
+      try {
+        return await syncDigitalOceanDnsRecord({ ...options, domain: hostname, ipv4: publicIp, signal: timeout.signal });
+      } finally {
+        timeout.cleanup();
+      }
+    }
+  };
+}
+
 export async function resolveSelfHostedDdnsPublicIp(options = {}) {
   return resolvePublicIpv4(options);
 }
@@ -734,6 +819,12 @@ export const SELF_HOST_DDNS_PROVIDERS = Object.freeze({
     dnsHook: 'dynv6-dns-hook',
     tokenFileEnvKey: 'DDNS_TOKEN_FILE'
   }),
+  [SELF_HOST_DDNS_PROVIDER.DIGITALOCEAN]: Object.freeze({
+    platform: 'linux',
+    createUpdater: createDigitalOceanARecordUpdater,
+    dnsHook: 'digitalocean-dns-hook',
+    tokenFileEnvKey: 'DDNS_TOKEN_FILE'
+  }),
   [SELF_HOST_DDNS_PROVIDER.CLOUDFLARE]: Object.freeze({
     createUpdater: createCloudflareARecordUpdater,
     dnsHook: 'cloudflare-dns-hook',
@@ -741,12 +832,14 @@ export const SELF_HOST_DDNS_PROVIDERS = Object.freeze({
   })
 });
 
-export function getSelfHostDdnsProvider(provider) {
-  return typeof provider === 'string' && Object.hasOwn(SELF_HOST_DDNS_PROVIDERS, provider) ? SELF_HOST_DDNS_PROVIDERS[provider] : null;
+export function getSelfHostDdnsProvider(provider, platform = process.platform) {
+  if (!Object.hasOwn(SELF_HOST_DDNS_PROVIDERS, provider)) return null;
+  const entry = SELF_HOST_DDNS_PROVIDERS[provider];
+  return entry.platform && entry.platform !== platform ? null : entry;
 }
 
-export function listSelfHostDnsChallengeProviders() {
-  return Object.keys(SELF_HOST_DDNS_PROVIDERS).filter((id) => SELF_HOST_DDNS_PROVIDERS[id].dnsHook !== null);
+export function listSelfHostDnsChallengeProviders(platform = process.platform) {
+  return Object.keys(SELF_HOST_DDNS_PROVIDERS).filter(id => getSelfHostDdnsProvider(id, platform)?.dnsHook);
 }
 
 export async function syncSelfHostedDdns(options = {}) {

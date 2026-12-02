@@ -8,7 +8,20 @@ config=/etc/speakeasy-self-host
 [[ $(dpkg-deb -f "$PACKAGE_FILE" Package) == speakeasy-self-host ]]
 [[ $(dpkg-deb -f "$PACKAGE_FILE" Architecture) == amd64 ]]
 apt-get update
-apt-get install -y --no-install-recommends "$PACKAGE_FILE" ca-certificates curl ufw unattended-upgrades postgresql-client
+DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"
+apt-get install -y --no-install-recommends ca-certificates curl gpg
+key=$(mktemp)
+curl -fsSL --retry 3 https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"
+[[ $(gpg --show-keys --with-colons "$key" | awk -F: '$1 == "fpr" { print $10 }') == B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8 ]]
+keyring=/usr/share/keyrings/postgresql-archive-keyring.gpg
+gpg --batch --yes --dearmor --output "$keyring" "$key"
+chmod 0644 "$keyring"
+rm -f -- "$key"
+echo "deb [signed-by=$keyring] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" > /etc/apt/sources.list.d/pgdg.list
+apt-get update
+apt-get install -y --no-install-recommends "$PACKAGE_FILE" ufw unattended-upgrades postgresql-client-18
+systemctl disable --now certbot.timer || true
+systemctl mask certbot.timer || true
 worker=$root/app/mediasoupServer/node_modules/mediasoup/worker/out/Release/mediasoup-worker
 [[ -x $worker && -s $worker.speakeasy-receipt.json ]]
 "$root/node/bin/node" "$root/app/scripts/self-host/bootstrap-self-host-linux.mjs" \
@@ -19,7 +32,8 @@ install -m 0755 /var/tmp/do-first-boot-wizard.sh "$root/bin/do-first-boot-wizard
 "$root/node/bin/node" "$root/app/scripts/self-host/apply-linux-sysctl-tuning.mjs"
 ufw default deny incoming
 ufw default allow outgoing
-for rule in 22/tcp 80/tcp 443/tcp 44444:44459/tcp 44444:44459/udp; do
+ufw limit 22/tcp
+for rule in 80/tcp 443/tcp 44444:44459/tcp 44444:44459/udp; do
   ufw allow "$rule"
 done
 ufw --force enable
@@ -63,7 +77,6 @@ Description=Configure Speakeasy from Droplet user data
 Wants=network-online.target
 After=cloud-final.service network-online.target
 ConditionPathExists=/etc/speakeasy-self-host/cloud-init.env
-ConditionPathExists=!/etc/speakeasy-self-host/configured
 
 [Service]
 Type=oneshot

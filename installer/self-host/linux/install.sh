@@ -36,7 +36,7 @@ Usage: install.sh [--install|--upgrade|--uninstall] [options]
 
 Modes:
   guided    Recommended first install. Prompts for domain, email, DDNS token, and uses local SQLite.
-  cloud     Uses a static public address, HTTPS on 443 and Certbot on 80.
+  cloud     Uses a static public address, HTTPS on 443 and HTTP-01 or DigitalOcean DNS-01.
   advanced  Uses config JSON. Use for Postgres/DATABASE_URL, custom TLS, static DNS,
             reverse proxy, or externally managed services.
 
@@ -51,8 +51,11 @@ Lifecycle:
 Install/configuration:
   --dry-run                         Write into the requested roots without privileged changes.
   --yes                             Confirm privileged filesystem/systemd changes.
-  --mode=guided|advanced|cloud      Cloud uses a static public address and standalone HTTP-01.
+  --mode=guided|advanced|cloud      Cloud uses a static public address.
   --screen-share-bitrate-cap=bps    Initial cloud screen-share limit.
+  --do-dns-token-file=/path         Set up DigitalOcean DNS for the supplied public IPv4.
+  --tls-challenge=http-01|dns-01    Cloud certificate challenge (default http-01).
+  --dns-provider=digitalocean       Cloud DNS provider for automatic setup and DNS-01.
   --skip-dns-check                  Skip the cloud DNS preflight.
   --config=/path/config.json        Required for noninteractive advanced mode.
   --advanced-config-mode=edit|walkthrough
@@ -108,7 +111,7 @@ for arg in "$@"; do
     --systemd-dir=*) SYSTEMD_DIR="${arg#*=}" ;;
     --help|-h) usage; exit 0 ;;
     --skip-dns-check|--att-manual-forward-confirmed) BOOTSTRAP_ARGS+=("$arg"); CONFIG_ARG_COUNT=$((CONFIG_ARG_COUNT + 1)) ;;
-    --screen-share-bitrate-cap=*|--domain=*|--email=*|--ddns-provider=*|--env-file=*|--public-ip=*|--tls-challenge-type=*|--https-port=*|--public-https-port=*|--webrtc-port=*|--http-challenge-port=*|--cert-path=*|--key-path=*|--config=*|--advanced-config-mode=*|--advanced-config-output=*)
+    --do-dns-token-file=*|--tls-challenge=*|--dns-provider=*|--screen-share-bitrate-cap=*|--domain=*|--email=*|--ddns-provider=*|--env-file=*|--public-ip=*|--tls-challenge-type=*|--https-port=*|--public-https-port=*|--webrtc-port=*|--http-challenge-port=*|--cert-path=*|--key-path=*|--config=*|--advanced-config-mode=*|--advanced-config-output=*)
       BOOTSTRAP_ARGS+=("$arg")
       CONFIG_ARG_COUNT=$((CONFIG_ARG_COUNT + 1))
       ;;
@@ -208,7 +211,7 @@ prompt_mode_if_needed() {
     cat <<'MODES'
 Setup modes:
   guided    Recommended first install. Prompts for domain, email, DDNS token, and uses local SQLite.
-  cloud     Uses a static public address, HTTPS on 443 and Certbot on 80.
+  cloud     Uses a static public address, HTTPS on 443 and HTTP-01 or DigitalOcean DNS-01.
   advanced  Uses config JSON. Use for Postgres/DATABASE_URL, custom TLS, static DNS,
             reverse proxy, or externally managed services.
             In a terminal, omit --config and choose edit or walkthrough to create one.

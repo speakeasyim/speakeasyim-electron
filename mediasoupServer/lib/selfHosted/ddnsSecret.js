@@ -97,6 +97,9 @@ export function readDdnsTokenFile(filePath, options = {}) {
 
 export function resolveDdnsTokenFromEnv(env = process.env, options = {}) {
   const provider = trimString(options.provider || env.DDNS_PROVIDER).toLowerCase();
+  if (provider === 'digitalocean') {
+    return env.DDNS_TOKEN_FILE ? readDdnsTokenFile(env.DDNS_TOKEN_FILE, options) : trimString(env.DDNS_TOKEN);
+  }
   const candidateGroups = provider === 'desec'
     ? [
         { kind: 'direct', values: [env.DESEC_TOKEN, env.desec_token] },
