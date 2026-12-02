@@ -62,6 +62,7 @@ public:
     void UnregisterComboBox(HWND comboBoxHandle) { m_comboBoxes.erase(std::remove(m_comboBoxes.begin(), m_comboBoxes.end(), comboBoxHandle), m_comboBoxes.end()); }
     const std::vector<WindowInfo> GetCurrentWindows() { return m_windows; }
     static Napi::Value ListWindows(const Napi::CallbackInfo& info);
+    static Napi::Value GetWindowThumbnail(const Napi::CallbackInfo& info);
 
 private:
     void AddWindow(WindowInfo const& info);

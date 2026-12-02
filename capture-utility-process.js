@@ -136,6 +136,27 @@ let isCaptureInProgress = false;
 let currentFragmentCallback = null;
 let lastStartAttemptTime = 0;
 
+const maxThumbnailJobs = 2;
+const thumbnailWaiters = [];
+let activeThumbnailJobs = 0;
+
+async function getWindowThumbnail({ handle, pid, thumbnailSize }) {
+    if (activeThumbnailJobs < maxThumbnailJobs) {
+        activeThumbnailJobs++;
+    } else {
+        // Allow one waiting pair of previews. Excess refreshes can use their existing icons.
+        if (thumbnailWaiters.length >= maxThumbnailJobs) return null;
+        await new Promise(resolve => thumbnailWaiters.push(resolve));
+    }
+    try {
+        return await captureAddon.getWindowThumbnail(handle, pid, thumbnailSize.width, thumbnailSize.height);
+    } finally {
+        const next = thumbnailWaiters.shift();
+        if (next) next();
+        else activeThumbnailJobs--;
+    }
+}
+
 // Native sender frame port for Direct IPC (bypasses main process)
 let nativeSenderPort = null;
 let useNativeSenderPath = false;
@@ -825,6 +846,16 @@ process.parentPort.on('message', async (message) => {
                     sendCaptureResponse(actualMessage.requestId, 'listWindows', { success: false, error: error.message });
                 }
                 break;
+
+            case 'getWindowThumbnail': {
+                try {
+                    const payload = await getWindowThumbnail(actualMessage);
+                    sendCaptureResponse(actualMessage.requestId, 'getWindowThumbnail', { success: true, payload });
+                } catch (error) {
+                    sendCaptureResponse(actualMessage.requestId, 'getWindowThumbnail', { success: false, error: error.message });
+                }
+                break;
+            }
 
             case 'listMonitors':
                 logger.debug("[UtilityProcess] Listing monitors...");
