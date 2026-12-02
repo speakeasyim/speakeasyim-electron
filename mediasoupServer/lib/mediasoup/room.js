@@ -1,3 +1,4 @@
+import { SocketClientError } from '../SocketClientError.js';
 import { EventEmitter } from 'events';
 import Logger from '../Logger.js';
 import config from '../../config.js';
@@ -400,9 +401,7 @@ class Room extends EventEmitter {
 
         const producer = this._producers.get(producerId);
         if (!producer) {
-            const error = new Error('Webcam producer not found');
-            error.code = 'NOT_FOUND';
-            throw error;
+            throw new SocketClientError('NOT_FOUND', 'Webcam producer not found');
         }
         if (producer.kind !== 'video' || producer.appData?.producerType !== 'webcam') {
             throw new Error('Producer is not a webcam');

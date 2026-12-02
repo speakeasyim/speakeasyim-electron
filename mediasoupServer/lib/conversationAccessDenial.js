@@ -13,6 +13,6 @@ const ACCESS_DENIAL_MESSAGES = Object.freeze({
 });
 
 export function conversationAccessDenial(error) {
-    const reason = Object.hasOwn(ACCESS_DENIAL_MESSAGES, error.reason) ? error.reason : 'access_denied';
+    const reason = typeof error.reason === 'string' && Object.hasOwn(ACCESS_DENIAL_MESSAGES, error.reason) ? error.reason : 'access_denied';
     return { reason, message: reason === 'access_denied' ? 'You do not have access to this conversation.' : ACCESS_DENIAL_MESSAGES[reason] };
 }

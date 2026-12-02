@@ -1,7 +1,8 @@
+import { INTERNAL_ERROR_CODE } from '../../shared/requestRefusalContract.mjs';
 import { SERVER_WIRE_COMPATIBILITY_EPOCH } from './wireCompatibility.js';
 import { ATTACHMENT_UPLOAD_REFUSAL_CODES } from '../../shared/e2eeDeliveryContract.mjs';
 import { decodeRoomUploadChunk, UPLOAD_CHUNK_REFUSAL_CODES } from '../../shared/roomUploadChunkContract.mjs';
-import { logSocketHandlerError, clientSocketErrorMessage } from './socketHandlers/base/expectedErrors.js';
+import { UNEXPECTED_SOCKET_ERROR_MESSAGE, logSocketHandlerError, clientSocketErrorMessage } from './socketHandlers/base/expectedErrors.js';
 import runtime from '../serverRuntime.js';
 import { parseBetterAuthId } from '../../shared/idFamilyContract.mjs';
 import { cancelConnectionAuthorityTransitions } from './e2eeRoomAuthorityTransitions.js';
@@ -377,14 +378,15 @@ export async function processAuthenticatedSocketMessage(socket, message, user, i
       if (runtime.servingRuntimeDraining || runtime.servingRuntimeStopping || runtime.servingRuntimeOwnershipLost) return 'runtime-refused';
     } catch (error) {
       const refused = ACCOUNT_DELETION_CLEANUP_REFUSAL_CODES.has(error?.code);
+      if (!refused) logger.error('Account deletion cleanup request failed', { error: error.message, stack: error.stack });
       if (queue?.closed || socket.readyState !== 1) {
         if (refused) return SOCKET_FRAME_CONNECTION_RETIRED;
         throw error;
       }
       try {
         await sendError(socket, {
-          code: error.code || 'ACCOUNT_DELETION_CLEANUP_OPERATION_DENIED',
-          message: error.message,
+          code: error.code || INTERNAL_ERROR_CODE,
+          message: refused ? error.message : UNEXPECTED_SOCKET_ERROR_MESSAGE,
           id: parsedMessage?.id ?? null
         });
       } catch (deliveryError) {

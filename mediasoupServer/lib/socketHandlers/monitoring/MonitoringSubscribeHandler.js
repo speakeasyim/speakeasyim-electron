@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import { filterRoomTelemetryRows } from '../../conversationAccessService.js';
 /**
  * Handler for subscribing to real-time monitoring stats
@@ -218,9 +219,7 @@ export async function broadcastMonitoringSubscribers({
 export function prepareMonitoringSubscriber(socketId, socket, userId) {
     const previousSubscriber = monitoringSubscribers.get(socketId) || null;
     if (previousSubscriber && previousSubscriber.socket !== socket) {
-        const error = new Error('Monitoring subscription socket identity is already active');
-        error.code = 'CONFLICT';
-        throw error;
+        throw new SocketClientError('CONFLICT', 'Monitoring subscription socket identity is already active');
     }
     let closed = false;
     let attached = true;
@@ -258,9 +257,7 @@ export function prepareMonitoringSubscriber(socketId, socket, userId) {
                 if (monitoringSubscribers.size === 0) {
                     stopStreaming();
                 }
-                const error = new Error('Monitoring subscription socket closed before acquisition');
-                error.code = 'NOT_APPLICABLE';
-                throw error;
+                throw new SocketClientError('NOT_APPLICABLE', 'Monitoring subscription socket closed before acquisition');
             }
             monitoringSubscribers.set(socketId, subscriber);
             startStreamingIfNeeded();
@@ -353,9 +350,7 @@ export class MonitoringSubscribeHandler extends BaseHandler {
         try {
             const allowed = await this.permissionChecker.can(context.user.id, 'system.view_admin_panel');
             if (!allowed) {
-                const error = new Error('Required permission missing: system.view_admin_panel for MonitoringSubscribeHandler');
-                error.code = 'FORBIDDEN';
-                throw error;
+                throw new SocketClientError('FORBIDDEN', 'Required permission missing: system.view_admin_panel for MonitoringSubscribeHandler');
             }
             const initialStats = await this.getStats();
             const result = {
@@ -365,9 +360,7 @@ export class MonitoringSubscribeHandler extends BaseHandler {
             };
             await this.logAction(socket, message, context, result);
             if (!await this.permissionChecker.can(context.user.id, 'system.view_admin_panel')) {
-                const error = new Error('Required permission missing: system.view_admin_panel for MonitoringSubscribeHandler');
-                error.code = 'FORBIDDEN';
-                throw error;
+                throw new SocketClientError('FORBIDDEN', 'Required permission missing: system.view_admin_panel for MonitoringSubscribeHandler');
             }
             const visibleStats = { ...initialStats, rooms: await filterRoomTelemetryRows(context.user.id, initialStats.rooms, 'roomId') };
             acquisition.install();

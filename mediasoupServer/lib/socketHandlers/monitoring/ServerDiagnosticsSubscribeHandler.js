@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 /**
  * Handler for subscribing to authenticated server diagnostics snapshots.
  */
@@ -202,9 +203,7 @@ function createServerDiagnosticsCloseDisposer(socket, socketId, subscriber, mark
 export function prepareServerDiagnosticsSubscriber(socketId, socket, userId, historyLimit) {
     const existingSubscriber = diagnosticsSubscribers.get(socketId) || null;
     if (existingSubscriber && existingSubscriber.socket !== socket) {
-        const error = new Error('Server diagnostics subscription socket identity is already active');
-        error.code = 'CONFLICT';
-        throw error;
+        throw new SocketClientError('CONFLICT', 'Server diagnostics subscription socket identity is already active');
     }
     let closed = false;
     const subscriber = {
@@ -244,9 +243,7 @@ export function prepareServerDiagnosticsSubscriber(socketId, socket, userId, his
                 if (diagnosticsSubscribers.size === 0) {
                     stopDiagnosticsStreaming();
                 }
-                const error = new Error('Server diagnostics subscription socket closed before acquisition');
-                error.code = 'NOT_APPLICABLE';
-                throw error;
+                throw new SocketClientError('NOT_APPLICABLE', 'Server diagnostics subscription socket closed before acquisition');
             }
             diagnosticsSubscribers.set(socketId, subscriber);
             startDiagnosticsStreamingIfNeeded();
@@ -343,9 +340,7 @@ export class ServerDiagnosticsSubscribeHandler extends BaseHandler {
             await this.logAction(socket, message, context, result);
             const allowed = await this.permissionChecker.can(context.user.id, 'system.view_admin_panel');
             if (!allowed) {
-                const error = new Error('Required permission missing: system.view_admin_panel for ServerDiagnosticsSubscribeHandler');
-                error.code = 'FORBIDDEN';
-                throw error;
+                throw new SocketClientError('FORBIDDEN', 'Required permission missing: system.view_admin_panel for ServerDiagnosticsSubscribeHandler');
             }
             const visibleFeed = await filterServerDiagnosticsFeedForViewer(context.user.id, feed);
             acquisition.install();

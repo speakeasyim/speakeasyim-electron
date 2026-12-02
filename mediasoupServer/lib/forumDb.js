@@ -1,3 +1,5 @@
+import { SocketClientError } from './SocketClientError.js';
+import { BAD_REQUEST_CODE, FORBIDDEN_CODE } from '../../shared/requestRefusalContract.mjs';
 import { isoTimestamp } from './serverDateTime.js';
 import { insertMessageReferences } from './linkPreview/linkPreviewReferenceStore.js';
 import { db, isSqlite } from './kyselyDb.js';
@@ -23,7 +25,7 @@ function withAvatarMetadata(row, userId = row?.user_id) {
 function normalizeString(value, label) {
     const normalized = (value ?? '');
     if (!normalized) {
-        throw new Error(`${label} is required`);
+        throw new SocketClientError(BAD_REQUEST_CODE, `${label} is required`);
     }
     return normalized;
 }
@@ -39,7 +41,7 @@ function normalizeOptionalString(value) {
 function normalizeInteger(value, label) {
     const numericValue = Number(value);
     if (!Number.isInteger(numericValue) || numericValue <= 0) {
-        throw new Error(`${label} must be a positive integer`);
+        throw new SocketClientError(BAD_REQUEST_CODE, `${label} must be a positive integer`);
     }
     return numericValue;
 }
@@ -47,7 +49,7 @@ function normalizeInteger(value, label) {
 function normalizeNonNegativeInteger(value, label) {
     const numericValue = Number(value);
     if (!Number.isInteger(numericValue) || numericValue < 0) {
-        throw new Error(`${label} must be a non-negative integer`);
+        throw new SocketClientError(BAD_REQUEST_CODE, `${label} must be a non-negative integer`);
     }
     return numericValue;
 }
@@ -57,7 +59,7 @@ function normalizeBooleanPatchValue(value, label) {
         return undefined;
     }
     if (typeof value !== 'boolean') {
-        throw new Error(`${label} must be a boolean`);
+        throw new SocketClientError(BAD_REQUEST_CODE, `${label} must be a boolean`);
     }
     return value;
 }
@@ -165,7 +167,7 @@ async function getForumRoomById(roomId, queryDb = db()) {
         .executeTakeFirst();
 
     if (!row) {
-        throw new Error('Forum room not found');
+        throw new SocketClientError('NOT_FOUND', 'Forum room not found');
     }
     return normalizeForumRoomRow(row);
 }
@@ -191,7 +193,7 @@ async function getBoardById(boardId, queryDb = db()) {
         .executeTakeFirst();
 
     if (!row) {
-        throw new Error('Forum board not found');
+        throw new SocketClientError('NOT_FOUND', 'Forum board not found');
     }
     return normalizeBoardRow(row);
 }
@@ -222,7 +224,7 @@ async function executeForumThreadQuery(query) {
     const row = await query.executeTakeFirst();
 
     if (!row) {
-        throw new Error('Forum thread not found');
+        throw new SocketClientError('NOT_FOUND', 'Forum thread not found');
     }
     return normalizeThreadRow(row);
 }
@@ -342,7 +344,7 @@ async function updateForumBoard(boardId, updates = {}) {
         updateValues.sort_order = normalizeNonNegativeInteger(updates.sortOrder, 'sortOrder');
     }
     if (Object.keys(updateValues).length === 0) {
-        throw new Error('No forum board fields to update');
+        throw new SocketClientError(BAD_REQUEST_CODE, 'No forum board fields to update');
     }
     updateValues.updated_at = new Date();
 
@@ -354,7 +356,7 @@ async function updateForumBoard(boardId, updates = {}) {
         .executeTakeFirst();
 
     if (!row) {
-        throw new Error('Forum board not found');
+        throw new SocketClientError('NOT_FOUND', 'Forum board not found');
     }
     return normalizeBoardRow(row);
 }
@@ -442,7 +444,7 @@ async function validateForumReplyTarget(queryDb, {
         .where('hidden', '=', false)
         .executeTakeFirst();
     if (!row) {
-        throw new Error('Forum reply target must be a non-hidden message in the same thread');
+        throw new SocketClientError(BAD_REQUEST_CODE, 'Forum reply target must be a non-hidden message in the same thread');
     }
 
     return String(replyMessageId);
@@ -512,7 +514,7 @@ async function updateForumThread(threadId, updates = {}) {
         updateValues.locked = locked;
     }
     if (Object.keys(updateValues).length === 0) {
-        throw new Error('No forum thread fields to update');
+        throw new SocketClientError(BAD_REQUEST_CODE, 'No forum thread fields to update');
     }
     updateValues.updated_at = new Date();
 
@@ -524,7 +526,7 @@ async function updateForumThread(threadId, updates = {}) {
         .executeTakeFirst();
 
     if (!row) {
-        throw new Error('Forum thread not found');
+        throw new SocketClientError('NOT_FOUND', 'Forum thread not found');
     }
     const board = await getBoardById(row.board_id);
     return normalizeThreadRow({
@@ -557,10 +559,10 @@ async function getForumThreadMessages(threadId, options = {}) {
     let anchorMessageId = null;
     if (requestPage !== undefined) {
         if (!requestPage || typeof requestPage !== 'object' || Array.isArray(requestPage)) {
-            throw new Error('page must be an object');
+            throw new SocketClientError(BAD_REQUEST_CODE, 'page must be an object');
         }
         if (requestPage.direction !== 'before') {
-            throw new Error('page.direction must be before');
+            throw new SocketClientError(BAD_REQUEST_CODE, 'page.direction must be before');
         }
         anchorMessageId = normalizeString(requestPage.anchorMessageId, 'page.anchorMessageId');
     }
@@ -671,7 +673,7 @@ async function createForumReply({ threadId, message, createdBy, metadata = null,
     return await db().transaction().execute(async (trx) => {
         const thread = await loadForumThreadForMutation(normalizedThreadId, trx);
         if (thread.locked) {
-            throw new Error('Forum thread is locked');
+            throw new SocketClientError(FORBIDDEN_CODE, 'Forum thread is locked');
         }
         const validatedReplyToId = await validateForumReplyTarget(trx, {
             replyToId,
@@ -753,7 +755,7 @@ async function markForumThreadRead({ threadId, userId, lastReadMessageId }) {
         .where('hidden', '=', false)
         .executeTakeFirst();
     if (!message) {
-        throw new Error('Forum read target message not found in thread');
+        throw new SocketClientError('NOT_FOUND', 'Forum read target message not found in thread');
     }
 
     const readAt = new Date();

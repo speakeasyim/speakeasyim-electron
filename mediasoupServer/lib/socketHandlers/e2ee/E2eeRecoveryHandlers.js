@@ -29,7 +29,7 @@ import {
 } from '../../e2eeRecovery/administration.js';
 import { rememberE2eeSocketDevice } from '../../e2eeSocketEvents.js';
 import Logger from '../../Logger.js';
-import { logSocketHandlerError } from '../base/expectedErrors.js';
+import { clientSocketErrorMessage, logSocketHandlerError } from '../base/expectedErrors.js';
 
 const logger = new Logger('E2eeRecoveryHandlers');
 
@@ -141,7 +141,7 @@ class E2eeRecoveryBaseHandler extends BaseHandler {
 
     await sendError(socket, {
       code: typeof error.code === 'string' && error.code ? error.code : 'E2EE_RECOVERY_ERROR',
-      message: error.message,
+      message: clientSocketErrorMessage(error),
       id: message?.id
     });
   }

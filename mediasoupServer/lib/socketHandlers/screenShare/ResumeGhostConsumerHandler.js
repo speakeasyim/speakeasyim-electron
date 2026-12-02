@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import { BaseHandler } from '../base/BaseHandler.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
 import { allRooms } from '../../mediasoup/roomManager.js';
@@ -8,7 +9,7 @@ import { GHOST_WATCH_OPERATIONS, createGhostWatchOperationResult } from '../../.
 
 function requireIdentifier(value, label) {
     if (typeof value !== 'string' || value.length === 0 || value.length > 256 || value.trim() !== value) {
-        throw Object.assign(new Error(`${label} must be a canonical identifier`), { code: 'BAD_REQUEST' });
+        throw new SocketClientError('BAD_REQUEST', `${label} must be a canonical identifier`);
     }
 }
 

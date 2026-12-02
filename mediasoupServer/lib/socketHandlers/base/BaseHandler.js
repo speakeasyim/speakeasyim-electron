@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import { CONVERSATION_ACCESS_DENIED_CODE } from '../../../../shared/e2eeDeliveryContract.mjs';
 import { conversationAccessDenial } from '../../conversationAccessDenial.js';
 import Logger from '../../Logger.js';
@@ -282,9 +283,7 @@ export class BaseHandler {
         for (const permission of this.requiredPermissions) {
             const hasPermission = await can(userId, permission);
             if (!hasPermission) {
-                const error = new Error(requiredPermissionMissingMessage(this.handlerName, permission));
-                error.code = this.permissionDeniedCode;
-                throw error;
+                throw new SocketClientError(this.permissionDeniedCode, requiredPermissionMissingMessage(this.handlerName, permission));
             }
         }
     }

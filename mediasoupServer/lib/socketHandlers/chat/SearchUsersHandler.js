@@ -1,14 +1,13 @@
 import { matchesUserSearch, orderByUserSearchLabel } from '../../userSearchQuery.js';
 import { BaseHandler } from '../base/BaseHandler.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
-import Logger from '../../Logger.js';
+import { SocketClientError } from '../../SocketClientError.js';
+import { INTERNAL_ERROR_CODE } from '../../../../shared/requestRefusalContract.mjs';
 import { db } from '../../kyselyDb.js';
-import { sendError } from '../../socketMessageUtils.js';
 import { applyAvatarMetadata, avatarMetadataFromRow, joinUserAvatarColumns } from '../../userAvatarService.js';
 import { assertExactSocketData } from '../roomDtoValidation.js';
 import { assertSearchResultsDTO } from '../../../../shared/chatDtoContract.mjs';
 
-const logger = new Logger();
 
 function normalizeOptionalText(value) {
   if (typeof value !== 'string') {
@@ -108,10 +107,8 @@ export class SearchUsersHandler extends BaseHandler {
         id: message.id
       });
       return { count: users.length };
-    } catch (err) {
-      logger.error('SearchUsersHandler error:', err);
-      await sendError(socket, { code: 'INTERNAL_ERROR', message: 'Search failed', id: message.id });
-      throw err;
+    } catch (cause) {
+      throw new SocketClientError(INTERNAL_ERROR_CODE, 'Search failed', { cause });
     }
   }
 }

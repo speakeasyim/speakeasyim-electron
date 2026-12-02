@@ -1,3 +1,5 @@
+import { CONVERSATION_ACCESS_DENIED_CODE } from '../../shared/e2eeDeliveryContract.mjs';
+import { SocketClientError } from './SocketClientError.js';
 import { createHash } from 'node:crypto';
 import { normalizeDate } from './serverDateTime.js';
 import { parseUuidId, parseBetterAuthId, isUuidId, parseCallRoomId } from '../../shared/idFamilyContract.mjs';
@@ -73,8 +75,7 @@ function buildEvaluation({ allowed, reason, userId, action, surface, policy }) {
 }
 
 function createAccessDeniedError(evaluation) {
-  const err = new Error(`Conversation access denied: ${evaluation.reason}`);
-  err.code = 'CONVERSATION_ACCESS_DENIED';
+  const err = new SocketClientError(CONVERSATION_ACCESS_DENIED_CODE, `Conversation access denied: ${evaluation.reason}`);
   err.access = evaluation;
   err.reason = evaluation.reason;
   return err;
@@ -934,7 +935,7 @@ export async function canViewRoomTelemetry(userId, room) {
     });
     return true;
   } catch (error) {
-    if (error.code === 'CONVERSATION_ACCESS_DENIED') return false;
+    if (error instanceof SocketClientError && error.code === CONVERSATION_ACCESS_DENIED_CODE) return false;
     throw error;
   }
 }

@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import { BaseHandler } from '../base/BaseHandler.js';
 import Logger from '../../Logger.js';
 import { allRooms } from '../../mediasoup/roomManager.js';
@@ -16,9 +17,7 @@ function requireIdentifier(value, label) {
 }
 
 function createNotFound(message) {
-    const error = new Error(message);
-    error.code = 'NOT_FOUND';
-    return error;
+    return new SocketClientError('NOT_FOUND', message);
 }
 
 export default class RequestConsumerKeyFrameHandler extends BaseHandler {

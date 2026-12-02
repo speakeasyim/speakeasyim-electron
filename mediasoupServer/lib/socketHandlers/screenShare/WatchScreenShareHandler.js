@@ -1,3 +1,5 @@
+import { SocketClientError } from '../../SocketClientError.js';
+import { BAD_REQUEST_CODE, FORBIDDEN_CODE, INTERNAL_ERROR_CODE } from '../../../../shared/requestRefusalContract.mjs';
 import { BaseHandler } from '../base/BaseHandler.js';
 import { WatchRoomRetiredError } from '../../mediasoup/modules/RoomScreenShareWatchManager.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
@@ -13,7 +15,7 @@ import { MEDIA_OPERATION_REFUSED_EVENT, isMediaOperationRefusal } from '../../..
 const logger = new Logger();
 
 function badRequest(message) {
-    return Object.assign(new Error(message), { code: 'BAD_REQUEST' });
+    return new SocketClientError(BAD_REQUEST_CODE, message);
 }
 
 function canonicalId(value) {
@@ -54,13 +56,13 @@ export class WatchScreenShareHandler extends BaseHandler {
         if (!canonicalId(message.id) || !canonicalId(roomId) || !canonicalId(producerId)
             || !canonicalId(watcherDeviceId) || !canonicalId(user?.id)) throw badRequest('Watch identity is required');
         if (socket.e2eeDeviceId !== watcherDeviceId || socket.e2eeUserId !== user.id) {
-            throw Object.assign(new Error('Watch requires its authenticated device connection'), { code: 'FORBIDDEN' });
+            throw new SocketClientError(FORBIDDEN_CODE, 'Watch requires its authenticated device connection');
         }
         const userDisplayName = String(user.displayName ?? '').trim();
         if (!userDisplayName) throw badRequest('Authenticated display name is required');
         this._admissionRequests.set(message, null);
         const room = this.roomResolver(roomId);
-        if (!room || room._closed) throw Object.assign(new Error('No permission to view this room'), { code: 'FORBIDDEN' });
+        if (!room || room._closed) throw new SocketClientError(FORBIDDEN_CODE, 'No permission to view this room');
         const watchOwner = room.screenShareWatch;
         this._admissionRequests.set(message, room);
         const accessArgs = {
@@ -101,17 +103,18 @@ export class WatchScreenShareHandler extends BaseHandler {
     }
 
     async handleError(socket, message, context, error) {
-        const typedRejection = SCREEN_WATCH_REJECTION_CODES.includes(error.code);
-        const code = typedRejection ? error.code : 'INTERNAL_ERROR';
+        const expected = error instanceof SocketClientError
+            && error.code !== INTERNAL_ERROR_CODE && SCREEN_WATCH_REJECTION_CODES.includes(error.code);
+        const code = expected ? error.code : INTERNAL_ERROR_CODE;
         logSocketHandlerError(logger, 'WatchScreenShareHandler error', {
             error: error.message, stack: error.stack, messageType: message?.event, hasSocketId: Boolean(socket?.id)
-        }, error);
+        }, error, expected);
         const room = this._admissionRequests.get(message);
         const details = this._admissionRequests.has(message) ? assertExactScreenWatchAdmissionResult({
             version: 1, outcome: 'rejected', roomId: message.data.roomId, producerId: message.data.producerId,
             connectionId: socket.id, code, disposal: room ? room.screenShareWatch.admissionDisposal(socket, message.id) : 'complete'
         }) : null;
-        await sendError(socket, { code, message: typedRejection ? error.message : UNEXPECTED_SOCKET_ERROR_MESSAGE, id: message?.id, details });
+        await sendError(socket, { code, message: expected ? error.message : UNEXPECTED_SOCKET_ERROR_MESSAGE, id: message?.id, details });
     }
 }
 

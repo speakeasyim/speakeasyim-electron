@@ -1,3 +1,4 @@
+import { SocketClientError } from '../SocketClientError.js';
 import Logger from '../Logger.js';
 const logger = new Logger();
 let droppedRequestFieldCount = 0;
@@ -53,7 +54,9 @@ export function assertExactSocketData(message, label, allowedFields, options = {
 
     for (const fieldName of requiredFields) {
         if (!Object.prototype.hasOwnProperty.call(data, fieldName)) {
-            throw new Error(`${label} data.${fieldName} is required`);
+            const reason = `${label} data.${fieldName} is required`;
+            if (options.missingFieldCode) throw new SocketClientError(options.missingFieldCode, reason);
+            throw new Error(reason);
         }
     }
 

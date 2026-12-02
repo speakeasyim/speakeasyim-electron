@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import { BaseHandler } from '../base/BaseHandler.js';
 import Logger from '../../Logger.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
@@ -34,7 +35,7 @@ export class CloseWebRtcTransportHandler extends BaseHandler {
 
         const { transportId } = assertExactSocketData(message, 'closeWebRtcTransport', ['transportId']);
         if (typeof transportId !== 'string' || !transportId || transportId.trim() !== transportId || transportId.length > 256) {
-            throw Object.assign(new Error('transportId must be a canonical identifier'), { code: 'BAD_REQUEST' });
+            throw new SocketClientError('BAD_REQUEST', 'transportId must be a canonical identifier');
         }
     }
 

@@ -4,7 +4,7 @@ import { defaultMiddleware, composeMiddleware } from './base/middleware.js';
 import { sendError } from '../socketMessageUtils.js';
 import { createPermissionChecker } from '../rbac.js';
 import { randomUUID } from 'crypto';
-import { logSocketHandlerError } from './base/expectedErrors.js';
+import { clientSocketErrorMessage, logSocketHandlerError } from './base/expectedErrors.js';
 
 const logger = new Logger();
 const sharedPermissionChecker = createPermissionChecker({ cacheMode: 'shared' });
@@ -177,9 +177,10 @@ export class WebSocketMessageRouter {
             if (!error.handled) {
                 await sendError(socket, {
                     code: 'MESSAGE_PROCESSING_ERROR',
-                    message: error.message,
+                    message: clientSocketErrorMessage(error),
                     id: message?.id
                 });
+                error.handled = true;
             }
             
             throw error;

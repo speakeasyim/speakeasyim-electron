@@ -1,10 +1,12 @@
+import { SocketClientError } from '../../SocketClientError.js';
+import { BAD_REQUEST_CODE, FORBIDDEN_CODE, INTERNAL_ERROR_CODE } from '../../../../shared/requestRefusalContract.mjs';
 import { BaseHandler } from '../base/BaseHandler.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
 import Logger from '../../Logger.js';
 import { allRooms } from '../../mediasoup/roomManager.js';
 import { sendError } from '../../socketMessageUtils.js';
 import { requireRoomAccess } from '../../conversationAccessService.js';
-import { logSocketHandlerError } from '../base/expectedErrors.js';
+import { clientSocketErrorMessage, logSocketHandlerError } from '../base/expectedErrors.js';
 
 const logger = new Logger();
 
@@ -18,9 +20,7 @@ function normalizeDimension(value) {
 }
 
 function createScreenShareLifecycleAccessDenied() {
-    const denied = new Error('Screen share lifecycle update is not available');
-    denied.code = 'FORBIDDEN';
-    return denied;
+    return new SocketClientError(FORBIDDEN_CODE, 'Screen share lifecycle update is not available');
 }
 
 export class UpdateScreenShareLifecycleHandler extends BaseHandler {
@@ -37,18 +37,18 @@ export class UpdateScreenShareLifecycleHandler extends BaseHandler {
 
         const { data } = message;
         if (!data || typeof data !== 'object') {
-            throw new Error('Message data is required');
+            throw new SocketClientError(BAD_REQUEST_CODE, 'Message data is required');
         }
 
         const { roomId, producerId, state } = data;
         if (!roomId || typeof roomId !== 'string') {
-            throw new Error('roomId is required');
+            throw new SocketClientError(BAD_REQUEST_CODE, 'roomId is required');
         }
         if (!producerId || typeof producerId !== 'string') {
-            throw new Error('producerId is required');
+            throw new SocketClientError(BAD_REQUEST_CODE, 'producerId is required');
         }
         if (state !== 'resizing' && state !== 'ready') {
-            throw new Error('state must be "resizing" or "ready"');
+            throw new SocketClientError(BAD_REQUEST_CODE, 'state must be "resizing" or "ready"');
         }
     }
 
@@ -101,29 +101,17 @@ export class UpdateScreenShareLifecycleHandler extends BaseHandler {
     }
 
     async handleError(socket, message, context, error) {
-        let errorCode = 'INTERNAL_ERROR';
-        if (typeof error.code === 'string' && error.code) {
-            errorCode = error.code;
-        } else if (error.message.includes('required') || error.message.includes('state must')) {
-            errorCode = 'BAD_REQUEST';
-        } else if (error.message.includes('not found')) {
-            errorCode = 'NOT_FOUND';
-        } else if (error.message.includes('Only the screen share owner')) {
-            errorCode = 'FORBIDDEN';
-        }
-        const loggedError = error.code
-            ? error
-            : Object.assign(new Error(error.message, { cause: error }), { code: errorCode });
         logSocketHandlerError(logger, 'UpdateScreenShareLifecycleHandler error', {
             error: error.message,
+            stack: error.stack,
             messageType: message?.event,
             hasUserId: Boolean(context.user?.id),
             hasSocketId: Boolean(socket?.id)
-        }, loggedError);
+        }, error);
 
         await sendError(socket, {
-            code: errorCode,
-            message: error.message,
+            code: typeof error.code === 'string' && error.code ? error.code : INTERNAL_ERROR_CODE,
+            message: clientSocketErrorMessage(error),
             id: message?.id
         });
     }

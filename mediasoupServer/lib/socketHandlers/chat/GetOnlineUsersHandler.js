@@ -1,7 +1,7 @@
 import { BaseHandler } from '../base/BaseHandler.js';
-import Logger from '../../Logger.js';
+import { SocketClientError } from '../../SocketClientError.js';
+import { INTERNAL_ERROR_CODE } from '../../../../shared/requestRefusalContract.mjs';
 import { db } from '../../kyselyDb.js';
-import { sendError } from '../../socketMessageUtils.js';
 import { peerConnections } from '../../mediasoup/peerManager.js';
 import { applyAvatarMetadata, avatarMetadataFromRow, joinUserAvatarColumns } from '../../userAvatarService.js';
 import { normalizeUserAvatarAssetPath } from '../../authenticatedAssetPaths.js';
@@ -9,7 +9,6 @@ import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
 import { assertExactSocketData } from '../roomDtoValidation.js';
 import { assertOnlineUsersDTO } from './chatResponseValidation.js';
 
-const logger = new Logger();
 const MAX_LIMIT = 200;
 
 function normalizeOptionalText(value) {
@@ -159,10 +158,8 @@ export class GetOnlineUsersHandler extends BaseHandler {
       });
 
       return { count: users.length };
-    } catch (err) {
-      logger.error('GetOnlineUsersHandler error:', err);
-      await sendError(socket, { code: 'INTERNAL_ERROR', message: 'Failed to get users', id: message.id });
-      throw err;
+    } catch (cause) {
+      throw new SocketClientError(INTERNAL_ERROR_CODE, 'Failed to get users', { cause });
     }
   }
 }

@@ -24,7 +24,7 @@ import {
   listActiveRoomMlsMemberDevicesForRooms
 } from '../../e2eeDelivery/mlsLifecycleKernel.js';
 import Logger from '../../Logger.js';
-import { logSocketHandlerError } from '../base/expectedErrors.js';
+import { clientSocketErrorMessage, logSocketHandlerError } from '../base/expectedErrors.js';
 
 const logger = new Logger('E2eeDeviceHandlers');
 
@@ -159,7 +159,7 @@ class E2eeBaseHandler extends BaseHandler {
 
     await sendError(socket, {
       code: typeof error?.code === 'string' && error.code ? error.code : 'E2EE_DEVICE_IDENTITY_ERROR',
-      message: error.message,
+      message: clientSocketErrorMessage(error),
       id: message?.id
     });
   }

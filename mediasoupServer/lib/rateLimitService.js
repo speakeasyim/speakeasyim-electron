@@ -1,3 +1,5 @@
+import { RATE_LIMIT_EXCEEDED_CODE } from '../../shared/rateLimitContract.mjs';
+import { SocketClientError } from './SocketClientError.js';
 import { parseBetterAuthId, parsePeerId } from '../../shared/idFamilyContract.mjs';
 import { getRuntimeConfigSnapshot } from './runtimeConfig.js';
 import {
@@ -232,11 +234,10 @@ export function consumeSocketReservedUserRateLimit(policy, userId, socketId, con
   return allowed ? result : { ...result, allowed: false, remaining: 0 };
 }
 
-export class RateLimitExceededError extends Error {
+export class RateLimitExceededError extends SocketClientError {
   constructor(result, message = 'Rate limit exceeded') {
-    super(message);
+    super(RATE_LIMIT_EXCEEDED_CODE, message);
     this.name = 'RateLimitExceededError';
-    this.code = 'RATE_LIMIT_EXCEEDED';
     this.statusCode = 429;
     this.result = result;
   }
@@ -289,7 +290,7 @@ export function applyHttpRateLimitHeaders(reply, result) {
 
 export function buildHttpRateLimitExceededPayload(result) {
   return {
-    code: 'RATE_LIMIT_EXCEEDED',
+    code: RATE_LIMIT_EXCEEDED_CODE,
     error: 'Rate limit exceeded',
     message: `Too many attempts. Try again in ${formatRetryWait(retryAfterSeconds(result))}.`,
     details: {
@@ -303,7 +304,7 @@ export function buildHttpRateLimitExceededPayload(result) {
 
 export function buildWebSocketRateLimitErrorPayload(result) {
   return {
-    code: 'RATE_LIMIT_EXCEEDED',
+    code: RATE_LIMIT_EXCEEDED_CODE,
     message: 'Rate limit exceeded',
     details: {
       policyId: result.policyId,

@@ -1,8 +1,9 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import { BaseHandler } from '../base/BaseHandler.js';
 import Logger from '../../Logger.js';
 import { logAudit } from '../../auditLogger.js';
 import { allRooms } from '../../mediasoup/roomManager.js';
-import { broadcastRoomsChanged, sendError } from '../../socketMessageUtils.js';
+import { broadcastRoomsChanged } from '../../socketMessageUtils.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
 import { prepareRoomPostAckConvergence } from '../../roomPostAckConvergence.js';
 import { assertExactPeerClosedDTO } from '../../../../shared/roomDtoContract.mjs';
@@ -52,9 +53,7 @@ export default class ClosePeerHandler extends BaseHandler {
 
         try {
             if (!peerId) {
-                const error = new Error('Authenticated peer is required');
-                error.code = 'BAD_REQUEST';
-                throw error;
+                throw new SocketClientError('BAD_REQUEST', 'Authenticated peer is required');
             }
 
             const room = allRooms.get(roomId);
@@ -122,20 +121,5 @@ export default class ClosePeerHandler extends BaseHandler {
         } catch (error) {
             throw error;
         }
-    }
-
-    async handleError(socket, message, context, error) {
-        logger.error('ClosePeerHandler error:', {
-            error: error.message,
-            code: error.code || 'HANDLER_ERROR',
-            hasPeerId: Boolean(socket?.peerId),
-            hasRoomId: Boolean(message?.data?.roomId),
-            hasUserId: Boolean(context?.user?.id)
-        });
-        await sendError(socket, {
-            code: error.code || 'HANDLER_ERROR',
-            message: error.message,
-            id: message?.id
-        });
     }
 }

@@ -16,7 +16,7 @@ import { requireRecoveryRetrievalGateSatisfied } from '../../e2eeRecovery/authGa
 import { db } from '../../kyselyDb.js';
 import { broadcastIdentityChangedToAffectedRoomDevices } from './E2eeDeviceHandlers.js';
 import Logger from '../../Logger.js';
-import { logSocketHandlerError } from '../base/expectedErrors.js';
+import { clientSocketErrorMessage, logSocketHandlerError } from '../base/expectedErrors.js';
 
 const logger = new Logger('E2eeRootAuthorityHandlers');
 
@@ -103,7 +103,7 @@ class E2eeRootAuthorityBaseHandler extends BaseHandler {
 
     await sendError(socket, {
       code: typeof error?.code === 'string' && error.code ? error.code : 'E2EE_ROOT_AUTHORITY_ERROR',
-      message: error.message,
+      message: clientSocketErrorMessage(error),
       id: message?.id
     });
   }

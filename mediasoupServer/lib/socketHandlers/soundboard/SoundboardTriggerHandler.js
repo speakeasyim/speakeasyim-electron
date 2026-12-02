@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import BaseHandler from '../base/BaseHandler.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
 import { getSoundboardSoundMetadata, getSoundboardSettings } from '../../soundboardDb.js';
@@ -9,12 +10,6 @@ import { DEFAULT_SOUNDBOARD_SETTINGS } from '../../soundboardPolicy.js';
 import { assertExactSocketData } from '../roomDtoValidation.js';
 
 const TRIGGER_SOUNDBOARD_SOUND_FIELDS = Object.freeze(['roomId', 'soundId']);
-
-function soundboardError(code, message) {
-    const error = new Error(message);
-    error.code = code;
-    return error;
-}
 
 export default class SoundboardTriggerHandler extends BaseHandler {
     constructor() {
@@ -37,10 +32,10 @@ export default class SoundboardTriggerHandler extends BaseHandler {
         await super.validateMessage(message, context);
         const data = assertExactSocketData(message, 'triggerSoundboardSound', TRIGGER_SOUNDBOARD_SOUND_FIELDS);
         if (typeof data.roomId !== 'string' || data.roomId.trim() !== data.roomId || data.roomId.length === 0) {
-            throw soundboardError('BAD_REQUEST', 'roomId must be a canonical non-empty string');
+            throw new SocketClientError('BAD_REQUEST', 'roomId must be a canonical non-empty string');
         }
         if (!Number.isSafeInteger(data.soundId) || data.soundId < 1) {
-            throw soundboardError('BAD_REQUEST', 'soundId must be a positive safe integer');
+            throw new SocketClientError('BAD_REQUEST', 'soundId must be a positive safe integer');
         }
     }
 
@@ -57,16 +52,16 @@ export default class SoundboardTriggerHandler extends BaseHandler {
         await requireRoomAccess({ userId, roomId, action: 'view', surface: 'soundboard' });
         const peer = typeof socket.peerId === 'string' ? peerConnections.get(socket.peerId) : null;
         if (!peer || peer.socket !== socket || peer.roomId !== roomId) {
-            throw soundboardError('FORBIDDEN', 'Soundboard trigger requires an active room join');
+            throw new SocketClientError('FORBIDDEN', 'Soundboard trigger requires an active room join');
         }
 
         const sound = await getSoundboardSoundMetadata(soundId);
         if (!sound) {
-            throw soundboardError('NOT_FOUND', 'Sound not found');
+            throw new SocketClientError('NOT_FOUND', 'Sound not found');
         }
         // Sound must be server-wide or belong to this room.
         if (sound.roomId && sound.roomId !== roomId) {
-            throw soundboardError('NOT_FOUND', 'Sound not found in this room');
+            throw new SocketClientError('NOT_FOUND', 'Sound not found in this room');
         }
 
         // Check settings
@@ -74,18 +69,18 @@ export default class SoundboardTriggerHandler extends BaseHandler {
 
         // Check if soundboard is enabled for this room
         if (settings.enabled === false) {
-            throw soundboardError('NOT_APPLICABLE', 'Soundboard is disabled for this room');
+            throw new SocketClientError('NOT_APPLICABLE', 'Soundboard is disabled for this room');
         }
 
         const cooldown = settings.cooldownMs ?? DEFAULT_SOUNDBOARD_SETTINGS.cooldownMs;
         await requireRoomAccess({ userId, roomId, action: 'view', surface: 'soundboard' });
         const currentPeer = typeof socket.peerId === 'string' ? peerConnections.get(socket.peerId) : null;
         if (!currentPeer || currentPeer.socket !== socket || currentPeer.roomId !== roomId) {
-            throw soundboardError('FORBIDDEN', 'Soundboard trigger requires an active room join');
+            throw new SocketClientError('FORBIDDEN', 'Soundboard trigger requires an active room join');
         }
         const now = Date.now();
         if (!consumeSoundboardTriggerCooldown({ userId, roomId, cooldownMs: cooldown, now })) {
-            throw soundboardError('RATE_LIMIT_EXCEEDED', `Cooldown active (${cooldown}ms)`);
+            throw new SocketClientError('RATE_LIMIT_EXCEEDED', `Cooldown active (${cooldown}ms)`);
         }
 
         // Broadcast trigger event to all peers in the room

@@ -2,7 +2,7 @@ import { BaseHandler } from '../base/BaseHandler.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
 import { allRooms } from '../../mediasoup/roomManager.js';
 import { canAccessPeerMediaStats } from './mediaStatsAuthorization.js';
-import { sendMediaOperationRefusal } from './mediaOperationRefusal.js';
+import { isMediaAccessDenial, sendMediaOperationRefusal } from './mediaOperationRefusal.js';
 
 export class GetProducerStatsHandler extends BaseHandler {
     constructor({ accessChecker = canAccessPeerMediaStats } = {}) {
@@ -54,7 +54,7 @@ export class GetProducerStatsHandler extends BaseHandler {
         const checkAccess = async (...args) => {
             try { return await this.accessChecker(...args); }
             catch (error) {
-                if (!['FORBIDDEN', 'CONVERSATION_ACCESS_DENIED'].includes(error?.code)) throw error;
+                if (!isMediaAccessDenial(error)) throw error;
                 return false;
             }
         };
