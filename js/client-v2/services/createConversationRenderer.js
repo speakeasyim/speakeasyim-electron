@@ -1,3 +1,4 @@
+import { openMessageEditor } from '../ui/openMessageEditor.js';
 import { EMPTY_MESSAGE_LIST, messageListLength, messageAt, messageListRows, iterateMessageList, findMessage, findMessageReference, setMessageReference, messageReferenceChange, indexMessageReferences } from '../core/appStore/messagesReducer.js';
 import { SENDER_COMMAND_LIMIT } from '../core/kernel/commandTraceMetadata.js';
 import { sortConversationRows, getMessageSortTime, compareMessageIds } from '../core/appStore/internal.js';
@@ -302,6 +303,8 @@ export function createConversationRenderer(options = {}) {
     if (typeof getDiscardPendingMessageCommand !== 'function') {
         throw new Error('[ClientV2] createConversationRenderer requires getDiscardPendingMessageCommand');
     }
+    const editMessage = options.editMessage;
+    if (typeof editMessage !== 'function') throw new TypeError('Conversation renderer requires editMessage');
     const getDeleteMessageCommand = options.getDeleteMessageCommand;
     if (typeof getDeleteMessageCommand !== 'function') {
         throw new Error('[ClientV2] createConversationRenderer requires getDeleteMessageCommand');
@@ -464,7 +467,16 @@ export function createConversationRenderer(options = {}) {
         if (!messageRenderer || typeof messageRenderer.createMessageElement !== 'function') {
             throw new Error('[ClientV2] Conversation renderer requires MessageRenderer.createMessageElement');
         }
-        return tagMessageElement(messageRenderer.createMessageElement(message), message, roomId);
+        const { id: messageId, message: originalText } = message;
+        const element = messageRenderer.createMessageElement(message, button => {
+            openMessageEditor(button, originalText, text => {
+                if (existingById.get(messageId) !== element || store.getState().conversations.activeRoomId !== roomId) {
+                    return { outcome: 'unavailable' };
+                }
+                return editMessage({ roomId, messageId, text });
+            });
+        });
+        return tagMessageElement(element, message, roomId);
     }
 
     function createEmptyFallback(filterResult, totalCount, roomId, retainedHistory) {
@@ -1497,6 +1509,11 @@ export function createConversationRenderer(options = {}) {
             message?.outboxFailure || null,
             message?.outboxDiscardable === true,
             message?.message || '',
+            message?.type,
+            message?.isOwn,
+            message?.userId,
+            message?.deletedAt,
+            message?.e2ee?.decryptionState,
             message?.userDisplayName || '',
             message?.avatarUrl || '',
             message?.editedAt || '',
@@ -1613,6 +1630,10 @@ export function createConversationRenderer(options = {}) {
         }
         for (const button of root.querySelectorAll('.add-reaction-btn')) {
             const hidden = chatPolicy?.allowReactions === false;
+            if (button.hidden !== hidden) button.hidden = hidden;
+        }
+        for (const button of root.querySelectorAll('[data-action="edit"]')) {
+            const hidden = chatPolicy?.allowEdits === false;
             if (button.hidden !== hidden) button.hidden = hidden;
         }
         for (const reaction of root.querySelectorAll('.reaction:not(.user-reacted)')) {
@@ -1747,7 +1768,7 @@ export function createConversationRenderer(options = {}) {
             localHistoryOnly: conversation?.localHistoryOnly === true,
             retainedServerHistory,
             removedRoomType,
-            chatPolicyControls: [conversation?.chatPolicy?.allowReplies ?? null, conversation?.chatPolicy?.allowReactions ?? null],
+            chatPolicyControls: [conversation?.chatPolicy?.allowReplies ?? null, conversation?.chatPolicy?.allowReactions ?? null, conversation?.chatPolicy?.allowEdits ?? null],
             undecryptableHistoryEventCount: Number(conversation?.undecryptableHistoryEventCount || 0),
             retainedHistoryDrain: conversation?.retainedHistoryDrain ?? null,
             historyRecovery: Number(conversation?.undecryptableHistoryEventCount || 0) > 0 ? historyRecovery.snapshot(roomId) : null,
@@ -1903,7 +1924,7 @@ export function createConversationRenderer(options = {}) {
         ));
         const readOnly = isLocalHistoryConversation(conversation) || isConversationMlsReadinessBlocked(state?.conversations, roomId);
         const chatPolicy = conversation?.chatPolicy;
-        const rowControlKey = `${readOnly}|${chatPolicy?.allowReplies === false}|${chatPolicy?.allowReactions === false}`;
+        const rowControlKey = `${readOnly}|${chatPolicy?.allowReplies === false}|${chatPolicy?.allowReactions === false}|${chatPolicy?.allowEdits === false}`;
         for (const root of !prior || rowControlKey !== lastRowControlKey ? [refs.messagesList] : changedElements) {
             applyRowControls(root, readOnly, chatPolicy);
         }

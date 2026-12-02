@@ -85,18 +85,6 @@ function findRoomById(roomsData, roomId) {
 }
 
 
-function resolveRoomButtonName(roomButton, roomId) {
-    const roomNameText = normalizeString(roomButton.querySelector('.room-name')?.textContent);
-    if (roomNameText) {
-        return roomNameText;
-    }
-    const buttonText = normalizeString(roomButton.textContent);
-    if (buttonText) {
-        return buttonText;
-    }
-    return normalizeString(roomId);
-}
-
 function resolveUnreadAnchorMessageId(clickedUnreadBadge) {
     const firstUnreadMessageId = normalizeString(clickedUnreadBadge.dataset?.firstUnreadMessageId);
     if (firstUnreadMessageId) {
@@ -269,6 +257,9 @@ export class RenderedRoomOwner extends EventEmitter {
 
         this._peerActionClickDiagnostics.dispatchAttemptCount += 1;
         try {
+            if (peerActionButton.classList.contains('watch-share-button') || peerActionButton.classList.contains('watch-webcam-button')) {
+                this.getTabManager().switchToSubtab('remoteStreams');
+            }
             peerUIManager.handlePeerActionButton(peerActionButton);
             this._peerActionClickDiagnostics.dispatchSuccessCount += 1;
         } catch (error) {
@@ -1227,21 +1218,7 @@ export class RenderedRoomOwner extends EventEmitter {
             const room = rooms.find(r => r.roomId == roomId);
 
             if (alreadyInRoom && this._getClientV2VoiceState().state !== 'needs-rejoin') {
-                const roomForRender = room ?? findRoomById(this.getRoomDirectorySnapshot()?.rooms, roomId);
-                const roomName = roomForRender
-                    ? this._getRoomDisplayName(roomForRender)
-                    : resolveRoomButtonName(roomButton, roomId);
-                const visibleRoomType = String(roomButton.dataset.roomType || '').trim().toLowerCase();
-                const roomType = visibleRoomType ||
-                    (roomForRender ? this._getDeclaredRoomType(roomForRender) : 'voice');
-                if (roomType === 'voice') {
-                    const tabManager = this.getTabManager();
-                    if (!tabManager || typeof tabManager.switchToSubtab !== 'function') {
-                        throw new Error('[RenderedRoomOwner] TabManager.switchToSubtab is required for active voice room focus');
-                    }
-                    tabManager.switchToSubtab('remoteStreams');
-                }
-                this._renderActiveVoiceRoomFromSession(roomId, roomName, roomType === 'text' ? 'voice' : roomType);
+                this._renderActiveVoiceRoomFromSession(roomId);
                 this.logger.client.debug('Already in this room, not re-joining');
                 return;
             }
@@ -1324,11 +1301,6 @@ export class RenderedRoomOwner extends EventEmitter {
                     return;
                 }
 
-                this.logger.client.debug('[RenderedRoomOwner] Voice room clicked - switching to Remote Streams subtab');
-                if (tabManager?.switchToSubtab) {
-                    tabManager.switchToSubtab('remoteStreams');
-                }
-
                 this.emit('roomJoinRequested', { roomId: rId, roomName: rName, roomType });
                 const previousSession = this.getActiveVoiceSession();
                 const previousRoom = { id: this._getCurrentRoomId(), name: previousSession?.roomName ?? '' };
@@ -1377,7 +1349,7 @@ export class RenderedRoomOwner extends EventEmitter {
                     }
                     if (joinCompleted) {
                         this._endDeferredRenderTransaction(renderOperationGeneration);
-                        this._renderActiveVoiceRoomFromSession(rId, rName, roomType);
+                        this._renderActiveVoiceRoomFromSession(rId);
                     } else {
                         this._cancelDeferredRenderTransaction(renderOperationGeneration);
                     }

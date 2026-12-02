@@ -74,6 +74,11 @@ mark {
 /* Reaction picker */
 .reaction-picker {
     position: fixed;
+    width: max-content;
+    max-width: min(24rem, calc(100vw - 16px));
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    flex-wrap: wrap;
     background: var(--fieldset-bg);
     border: 1px solid var(--border-color);
     border-radius: 8px;
@@ -309,31 +314,68 @@ mark {
     margin-left: auto;
 }
 
-/* Message reaction controls */
+.message-header {
+    flex-wrap: wrap;
+}
+
 .message-reaction-controls {
-    margin-top: 4px;
-    opacity: 0;
-    transition: opacity 0.2s;
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    margin-inline-start: auto;
 }
 
-.message-item:hover .message-reaction-controls {
-    opacity: 1;
-}
-
-.add-reaction-btn {
-    background: none;
-    border: 1px solid var(--border-color);
-    border-radius: 12px;
-    padding: 2px 6px;
-    font-size: 12px;
+.message-reaction-controls > button {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    background: transparent;
+    color: var(--status-text-color);
+    border: 1px solid transparent;
+    border-radius: 4px;
     cursor: pointer;
-    color: var(--secondary-color);
-    transition: all 0.2s;
 }
 
-.add-reaction-btn:hover {
-    background-color: var(--bg-color);
+.message-reaction-controls > button[hidden] {
+    display: none;
+}
+
+.message-reaction-controls > button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.message-reaction-controls .pixel-icon {
+    width: 16px;
+    height: 16px;
+}
+
+.message-item:is(:hover, :focus-within) .message-reaction-controls > button:not(:disabled) {
+    border-color: var(--border-color);
     color: var(--text-color);
+}
+
+.message-reaction-controls > button:not(:disabled):is(:hover, :focus-visible) {
+    background: var(--hover-bg);
+}
+
+.message-reaction-controls > button:not(:disabled):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 1px;
+}
+
+@media (any-pointer: coarse) {
+    .message-reaction-controls > button {
+        width: 44px;
+        height: 44px;
+        border-color: var(--border-color);
+    }
+}
+
+.message-content:has(> .message-edit-form) > :is(.message-text, .message-long-toggle) {
+    display: none;
 }
 
 .message-reactions {
@@ -1167,24 +1209,6 @@ mark {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-/* Reply button in hover controls */
-.reply-btn {
-    background: none;
-    border: 1px solid var(--border-color);
-    border-radius: 12px;
-    padding: 2px 6px;
-    font-size: 12px;
-    cursor: pointer;
-    color: var(--secondary-color);
-    transition: all 0.2s;
-    margin-right: 4px;
-}
-
-.reply-btn:hover {
-    background-color: var(--bg-color);
-    color: var(--text-color);
 }
 
 /* Quote preview bar above editor */

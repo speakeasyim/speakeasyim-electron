@@ -650,9 +650,7 @@ export class MessageRenderer {
     });
 
     if (!existing) {
-      const controls = MessageRenderer._findDirectChild(content, ['message-reaction-controls']);
-      if (controls) content.insertBefore(rc, controls);
-      else content.appendChild(rc);
+      content.appendChild(rc);
     }
     return rc;
   }
@@ -693,7 +691,7 @@ export class MessageRenderer {
       }
       preview.remove();
     }
-    const anchor = MessageRenderer._findDirectChild(content, ['message-attachments', 'message-reactions', 'message-reaction-controls']);
+    const anchor = MessageRenderer._findDirectChild(content, ['message-attachments', 'message-reactions']);
     const linkPreviews = Array.isArray(message.linkPreviews) ? message.linkPreviews : [];
     for (const linkPreview of linkPreviews) {
       const container = MessageRenderer._renderLinkPreview(content, linkPreview);
@@ -1495,7 +1493,7 @@ export class MessageRenderer {
     wrapper.appendChild(content);
   }
 
-  static createMessageElement(message) {
+  static createMessageElement(message, onEdit) {
     const renderMarkdownToHtml = MessageRenderer._requireFunctionDependency('renderMarkdownToHtml');
     const getChatUI = MessageRenderer._requireFunctionDependency('getChatUI');
 
@@ -1703,7 +1701,19 @@ export class MessageRenderer {
       addBtn.setAttribute('aria-label', 'Add reaction');
       addBtn.innerHTML = MessageRenderer.MESSAGE_REACTION_ICON_SVG;
       controls.appendChild(addBtn);
-      content.appendChild(controls);
+      const editableText = own && messageType === 'text' && message.message
+        && message?.metadata?.type !== 'attachment' && message.e2ee?.decryptionState !== 'set-aside';
+      if (editableText && onEdit) {
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.dataset.action = 'edit';
+        edit.title = 'Edit message';
+        edit.setAttribute('aria-label', 'Edit message');
+        edit.innerHTML = '<svg class="pixel-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m3 17 12-12 4 4L7 21H3zm14-14 2-2 4 4-2 2z"/></svg>';
+        edit.addEventListener('click', () => onEdit(edit));
+        controls.appendChild(edit);
+      }
+      header.appendChild(controls);
     }
 
     const avatar = document.createElement('div');

@@ -199,17 +199,26 @@ export class ReactionsController {
 
     const picker = this.documentObject.createElement('div');
     picker.className = 'reaction-picker';
-    Object.assign(picker.style, {
-      position: 'fixed',
-      background: 'white',
-      border: '1px solid #ccc',
-      borderRadius: '8px',
-      padding: '6px',
-      boxShadow: '0 2px 10px rgba(0,0,0,0.1)',
-      display: 'none',
-      flexWrap: 'wrap',
-      gap: '4px',
-      zIndex: 1000
+    picker.style.display = 'none';
+    const dismissPicker = () => {
+      const request = {
+        generation: this._pickerElementGeneration,
+        roomId: this._activePickerRoomId,
+        messageId: this._activePickerMessageId,
+        anchorEl: this._pickerAnchorEl
+      };
+      this._rebindPickerAnchor(request);
+      const current = this._isPickerRequestCurrent(request);
+      this._hidePicker();
+      if (!current) return null;
+      request.anchorEl.focus();
+      return request;
+    };
+    picker.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && this._pickerAnchorEl) {
+        event.preventDefault();
+        dismissPicker();
+      }
     });
 
     picker.addEventListener('click', (e) => {
@@ -223,20 +232,9 @@ export class ReactionsController {
 
       try {
         const reactionToken = String(option.dataset.reactionToken || '').trim();
-        const messageId = (this._activePickerMessageId || '');
-        const roomId = this._activePickerRoomId || this._getCurrentRoomId();
-        const request = {
-          generation: this._pickerElementGeneration,
-          roomId,
-          messageId,
-          anchorEl: this._pickerAnchorEl
-        };
-        this._rebindPickerAnchor(request);
-        if (!this._isPickerRequestCurrent(request)) {
-          this._hidePicker();
-          return;
-        }
-        this._hidePicker();
+        const request = dismissPicker();
+        if (!request) return;
+        const { roomId, messageId } = request;
         if (!reactionToken || !messageId || !roomId) {
           throw new Error('[ReactionsController] picker add reaction requires roomId, messageId, and reaction');
         }
@@ -301,8 +299,12 @@ export class ReactionsController {
   _positionPicker(anchorEl) {
     const picker = this._ensurePicker();
     const rect = anchorEl.getBoundingClientRect();
-    picker.style.top = `${Math.max(10, rect.bottom + 5)}px`;
-    picker.style.left = `${Math.max(10, rect.left)}px`;
+    const viewport = this.documentObject.documentElement;
+    const left = Math.min(rect.left, viewport.clientWidth - picker.offsetWidth - 8);
+    const top = rect.bottom + 5 + picker.offsetHeight <= viewport.clientHeight
+      ? rect.bottom + 5 : rect.top - picker.offsetHeight - 5;
+    picker.style.left = `${Math.max(8, left)}px`;
+    picker.style.top = `${Math.max(8, top)}px`;
   }
 
   _hidePicker() {
@@ -443,7 +445,6 @@ export class ReactionsController {
     this._activePickerRoomId = normalizedRoomId;
     this._pickerElementGeneration = generation;
     picker.style.display = 'none';
-    this._positionPicker(request.anchorEl);
 
     if (typeof chatUI.loadAuthenticatedImagesWithin !== 'function') {
       throw new Error('[ReactionsController] ChatUI loadAuthenticatedImagesWithin is required');
@@ -460,14 +461,21 @@ export class ReactionsController {
       return;
     }
     this._pickerAnchorEl = request.anchorEl;
-    this._positionPicker(request.anchorEl);
     picker.style.display = 'flex';
+    this._positionPicker(request.anchorEl);
+    picker.querySelector('button').focus();
     const refresh = async (force = false) => {
       const outcome = await chatUI.requestCustomEmojiCatalogRefresh({ force });
       if (!this._isPickerRequestCurrent(request) || this._pickerElementGeneration !== generation) return;
       if (outcome.disposition === 'applied') {
         this.setCustomEmojiCatalog(chatUI.customEmojiCatalog);
+        const focusedToken = this.documentObject.activeElement?.dataset?.reactionToken;
         this._renderPickerOptions(this._buildReactions());
+        if (focusedToken) {
+          const buttons = Array.from(picker.querySelectorAll('.reaction-picker-emoji'));
+          (buttons.find(button => button.dataset.reactionToken === focusedToken) ?? buttons[0]).focus();
+        }
+        this._positionPicker(request.anchorEl);
         await chatUI.loadAuthenticatedImagesWithin(picker);
       }
       if (outcome.disposition === 'failed' || chatUI.customEmojiCatalogStatus?.state === 'failed') {
@@ -482,6 +490,7 @@ export class ReactionsController {
         });
         status.appendChild(retry);
         picker.appendChild(status);
+        this._positionPicker(request.anchorEl);
       }
     };
     void refresh().catch(error => this._reportReactionFailure('picker', error));

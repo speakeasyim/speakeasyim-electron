@@ -1219,21 +1219,14 @@ body.capture-shell .message-text {
     color: var(--capture-base);
 }
 
-body.capture-shell .reply-btn,
-body.capture-shell .add-reaction-btn {
-    color: var(--capture-faded);
-}
-
-body.capture-shell .reply-btn .pixel-icon,
-body.capture-shell .add-reaction-btn .pixel-icon {
+body.capture-shell .message-reaction-controls .pixel-icon {
     width: 16px;
     height: 16px;
 }
 
-body.capture-shell .reply-btn:hover,
-body.capture-shell .add-reaction-btn:hover {
-    background: transparent;
-    color: var(--capture-base);
+body.capture-shell :is(.message-reaction-controls, .message-edit-form, .reaction-picker) :focus-visible {
+    outline: 2px solid var(--capture-base);
+    outline-offset: 1px;
 }
 
 body.capture-shell .reaction {

@@ -1234,6 +1234,7 @@ export function createAppKernel(options = {}) {
             }
             return discardCommand;
         },
+        editMessage: payload => commands.editMessage(payload),
         getDeleteMessageCommand() {
             const deleteCommand = commands?.deleteMessage;
             if (typeof deleteCommand !== 'function') {

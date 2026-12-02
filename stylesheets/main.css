@@ -2038,46 +2038,6 @@ button.small {
 }
 
 /* Message Reactions Styles */
-.message-reaction-controls {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 8px;
-}
-
-.reply-btn,
-.add-reaction-btn {
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: none;
-    background: transparent;
-    color: var(--status-text-color);
-    cursor: pointer;
-    font-size: 14px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    opacity: 0.5;
-    transition: opacity 0.2s ease, color 0.2s ease;
-}
-
-.reply-btn .pixel-icon,
-.add-reaction-btn .pixel-icon {
-    display: block;
-    width: 16px;
-    height: 16px;
-}
-
-.reply-btn:hover,
-.add-reaction-btn:hover {
-    opacity: 1;
-    background: transparent;
-    border: none;
-    color: var(--text-color);
-    transform: none;
-}
-
 .message-reactions {
     display: flex;
     flex-wrap: wrap;
