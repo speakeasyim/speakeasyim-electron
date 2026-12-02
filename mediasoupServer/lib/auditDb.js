@@ -66,6 +66,7 @@ export async function getAuditLogsWithUsers(viewerId, limit = 50, offset = 0) {
         continue;
       }
       const roomId = data?.roomId;
+      if (row.action === 'TELEMETRY_CLEANUP' && typeof roomId !== 'string') continue;
       if (roomId !== undefined) {
         if (!roomAccess.has(roomId)) {
           roomAccess.set(roomId, (await filterRoomTelemetryRows(viewerId, [{ roomId }], 'roomId')).length === 1);

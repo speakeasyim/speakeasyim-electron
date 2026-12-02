@@ -925,13 +925,13 @@ export async function requireRoomDeletionAccess({ userId, roomId, surface, trx =
   return evaluation;
 }
 
-export async function canViewRoomTelemetry(userId, room) {
+export async function canViewRoomTelemetry(userId, room, surface = 'room_telemetry') {
   try {
     await requireRoomAccess({
       userId,
       roomId: room._isCallRoom ? room._conversationRoomId : room._roomId,
       action: room._isCallRoom ? 'call' : 'view',
-      surface: 'room_telemetry'
+      surface
     });
     return true;
   } catch (error) {
@@ -940,7 +940,7 @@ export async function canViewRoomTelemetry(userId, room) {
   }
 }
 
-export async function filterRoomTelemetryRows(userId, rows, roomIdField) {
+export async function filterRoomTelemetryRows(userId, rows, roomIdField, callConversations) {
   const { allRooms } = await import('./mediasoup/roomManager.js');
   const visible = new Map();
   const filtered = [];
@@ -953,7 +953,9 @@ export async function filterRoomTelemetryRows(userId, rows, roomIdField) {
         room = { _roomId: roomId, _isCallRoom: false };
       } else {
         parseCallRoomId(roomId, 'telemetry call roomId');
-        room = allRooms.get(roomId);
+        room = callConversations?.has(roomId)
+          ? { _isCallRoom: true, _conversationRoomId: callConversations.get(roomId) }
+          : allRooms.get(roomId);
         if (!room) continue;
       }
       visible.set(roomId, await canViewRoomTelemetry(userId, room));

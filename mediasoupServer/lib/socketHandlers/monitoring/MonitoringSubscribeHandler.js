@@ -1,4 +1,5 @@
 import { SocketClientError } from '../../SocketClientError.js';
+import { collectMonitoringRooms, countRoomMedia, isActiveMonitoringRoom, scopeWorkerRouterCounts } from '../../monitoringRoomStats.js';
 import { filterRoomTelemetryRows } from '../../conversationAccessService.js';
 /**
  * Handler for subscribing to real-time monitoring stats
@@ -12,7 +13,6 @@ import { filterRoomTelemetryRows } from '../../conversationAccessService.js';
 import { BaseHandler } from '../base/BaseHandler.js';
 import Logger from '../../Logger.js';
 import { getWorkerStats } from '../../mediasoup/workers.js';
-import { allRooms } from '../../mediasoup/roomManager.js';
 import { sendSocketMessage } from '../../socketMessageUtils.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
 import { createPermissionChecker } from '../../rbac.js';
@@ -73,43 +73,14 @@ function stopStreaming() {
 async function collectMonitoringStatsSnapshot() {
     const workerStats = await getWorkerStats();
 
-    // Collect room stats
-    const roomStats = [];
-    for (const [roomId, room] of allRooms) {
-        const producerCount = room._producers?.size || 0;
-        const consumerCount = room._consumers?.size || 0;
-        const peerCount = room._peers?.size || 0;
-
-        if (peerCount > 0 || producerCount > 0) {
-            roomStats.push({
-                roomId,
-                roomName: room._roomName,
-                peerCount,
-                producerCount,
-                consumerCount
-            });
-        }
-    }
-
-    // Calculate totals
-    let totalPeers = 0;
-    let totalProducers = 0;
-    let totalConsumers = 0;
-    for (const room of roomStats) {
-        totalPeers += room.peerCount;
-        totalProducers += room.producerCount;
-        totalConsumers += room.consumerCount;
-    }
-
     return {
         timestamp: Date.now(),
         workers: workerStats.map(s => ({
             pid: s.pid,
             cpuPercent: s.cpuPercent,
-            memoryRss: s.memoryRss,
-            routerCount: s.routerCount
+            memoryRss: s.memoryRss
         })),
-        rooms: roomStats,
+        rooms: collectMonitoringRooms(),
         totals: {
             workers: workerStats.length,
             avgCpu: workerStats.length > 0
@@ -118,14 +89,24 @@ async function collectMonitoringStatsSnapshot() {
             maxCpu: workerStats.length > 0
                 ? Math.max(...workerStats.map(s => s.cpuPercent))
                 : 0,
-            totalMemoryMb: workerStats.reduce((sum, s) => sum + (s.memoryRss / 1024 / 1024), 0),
-            activeRooms: roomStats.length,
-            totalPeers,
-            totalProducers,
-            totalConsumers
+            totalMemoryMb: workerStats.reduce((sum, s) => sum + (s.memoryRss / 1024 / 1024), 0)
         },
         nodeMemory: process.memoryUsage(),
         uptime: process.uptime()
+    };
+}
+
+async function monitoringStatsForViewer(userId, stats) {
+    const visible = await filterRoomTelemetryRows(userId, stats.rooms, 'roomId');
+    const rooms = visible.filter(isActiveMonitoringRoom)
+        .map(({ roomId, roomName, peerCount, producerCount, consumerCount }) => ({
+            roomId, roomName, peerCount, producerCount, consumerCount
+        }));
+    return {
+        ...stats,
+        workers: scopeWorkerRouterCounts(stats.workers, visible),
+        rooms,
+        totals: { ...stats.totals, activeRooms: rooms.length, ...countRoomMedia(rooms) }
     };
 }
 
@@ -199,7 +180,7 @@ export async function broadcastMonitoringSubscribers({
             continue;
         }
         try {
-            const visibleStats = { ...stats, rooms: await filterRoomTelemetryRows(subscriber.userId, stats.rooms, 'roomId') };
+            const visibleStats = await monitoringStatsForViewer(subscriber.userId, stats);
             if (subscribers.get(socketId) !== subscriber) continue;
             await sendMessage(subscriber.socket, {
                 event: 'monitoringStats',
@@ -362,7 +343,7 @@ export class MonitoringSubscribeHandler extends BaseHandler {
             if (!await this.permissionChecker.can(context.user.id, 'system.view_admin_panel')) {
                 throw new SocketClientError('FORBIDDEN', 'Required permission missing: system.view_admin_panel for MonitoringSubscribeHandler');
             }
-            const visibleStats = { ...initialStats, rooms: await filterRoomTelemetryRows(context.user.id, initialStats.rooms, 'roomId') };
+            const visibleStats = await monitoringStatsForViewer(context.user.id, initialStats);
             acquisition.install();
             await this.sendMessage(socket, {
                 event: 'monitoringStats',

@@ -381,7 +381,7 @@ async function collectDetailedMediaStats() {
         const consumers = room._consumers?.size || 0;
         const peers = room._peers?.size || 0;
 
-        if (peers > 0 || producers > 0) {
+        if (peers + producers + consumers > 0) {
             // Get screen share producers specifically
             let screenShareCount = 0;
             if (room._producers) {
@@ -412,21 +412,6 @@ async function collectDetailedMediaStats() {
             stats.consumers.push(...consumerEntries);
         }
     }
-
-    // Calculate aggregated metrics
-    stats.aggregates = {
-        totalProducers: stats.producers.length,
-        totalConsumers: stats.consumers.length,
-        avgProducerBitrate: stats.producers.length > 0
-            ? stats.producers.reduce((sum, p) => sum + (p.bitrate || 0), 0) / stats.producers.length
-            : 0,
-        avgConsumerBitrate: stats.consumers.length > 0
-            ? stats.consumers.reduce((sum, c) => sum + (c.bitrate || 0), 0) / stats.consumers.length
-            : 0,
-        totalPacketsLost: stats.producers.reduce((sum, p) => sum + (p.packetsLost || 0), 0) +
-            stats.consumers.reduce((sum, c) => sum + (c.packetsLost || 0), 0),
-        activeScreenShares: stats.roomSummaries.filter(r => r.hasActiveScreenShare).length
-    };
 
     return stats;
 }
@@ -648,10 +633,27 @@ export class ServerMediaStatsHandler extends BaseHandler {
 export default ServerMediaStatsHandler;
 
 export async function filterDetailedMediaStatsForViewer(userId, stats) {
+    const roomSummaries = await filterRoomTelemetryRows(userId, stats.roomSummaries, 'roomId');
+    const roomIds = new Set(roomSummaries.map(room => room.roomId));
+    const producers = stats.producers.filter(row => roomIds.has(row.roomId));
+    const consumers = stats.consumers.filter(row => roomIds.has(row.roomId));
     return {
         ...stats,
-        producers: await filterRoomTelemetryRows(userId, stats.producers, 'roomId'),
-        consumers: await filterRoomTelemetryRows(userId, stats.consumers, 'roomId'),
-        roomSummaries: await filterRoomTelemetryRows(userId, stats.roomSummaries, 'roomId')
+        roomSummaries,
+        producers,
+        consumers,
+        aggregates: {
+            totalProducers: producers.length,
+            totalConsumers: consumers.length,
+            avgProducerBitrate: producers.length > 0
+                ? producers.reduce((sum, p) => sum + (p.bitrate || 0), 0) / producers.length
+                : 0,
+            avgConsumerBitrate: consumers.length > 0
+                ? consumers.reduce((sum, c) => sum + (c.bitrate || 0), 0) / consumers.length
+                : 0,
+            totalPacketsLost: producers.reduce((sum, p) => sum + (p.packetsLost || 0), 0) +
+                consumers.reduce((sum, c) => sum + (c.packetsLost || 0), 0),
+            activeScreenShares: roomSummaries.reduce((sum, room) => sum + room.screenShareCount, 0)
+        }
     };
 }
