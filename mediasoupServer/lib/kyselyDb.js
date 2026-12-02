@@ -986,8 +986,13 @@ async function ensureDatabaseExists() {
   }
 
   // Create connection to postgres system database to create our database
-  const systemConnectionString = `postgres://${PGUSER}:${PGPASSWORD}@${PGHOST}:${PGPORT}/postgres`;
-  const systemPool = new Pool(getPostgresConnectionOptions(systemConnectionString));
+  const systemUrl = new URL(process.env.DATABASE_URL);
+  systemUrl.pathname = '/postgres';
+  if (PGHOST) systemUrl.hostname = PGHOST;
+  if (PGPORT) systemUrl.port = PGPORT;
+  if (PGUSER) systemUrl.username = encodeURIComponent(PGUSER);
+  if (PGPASSWORD) systemUrl.password = encodeURIComponent(PGPASSWORD);
+  const systemPool = new Pool(getPostgresConnectionOptions(systemUrl.href));
 
   try {
     // Check if database exists
@@ -1007,7 +1012,7 @@ async function ensureDatabaseExists() {
       // Database already exists, that's fine
       return;
     }
-    console.error(`❌ Failed to create database '${PGDATABASE}':`, error.message);
+    console.error('Could not prepare PostgreSQL database:', postgresErrorDetail(error));
     // Don't throw here - let the connection test decide whether to fallback
   } finally {
     await systemPool.end();
@@ -1022,6 +1027,42 @@ function parseTimeoutMs(value, fallbackMs) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackMs;
 }
 
+function postgresErrorDetail(error) {
+  const url = URL.parse(process.env.DATABASE_URL);
+  if (!url) return 'Invalid PostgreSQL connection URL';
+  let detail = `${error.code ?? 'PG_CONNECTION_ERROR'} ${error.message}`;
+  const passwords = [url.password, url.searchParams.get('password'), process.env.PGPASSWORD];
+  if (url.password) {
+    try { passwords.push(decodeURIComponent(url.password)); }
+    catch { return 'Invalid percent-encoding in PostgreSQL credentials'; }
+  }
+  for (const secret of [process.env.DATABASE_URL, ...passwords].filter(Boolean)) {
+    detail = detail.replaceAll(secret, '[redacted]');
+  }
+  return detail.replace(/\p{Cc}/gu, ' ');
+}
+
+function postgresTlsOptions(connectionString, rootCert = process.env.PGSSLROOTCERT) {
+  const url = URL.parse(connectionString);
+  const caPath = url?.searchParams.get('sslrootcert') ?? rootCert;
+  if (caPath == null) return { connectionString };
+  if (!url) throw new Error('A PostgreSQL URL is required with a root certificate.');
+  const ssl = { rejectUnauthorized: true };
+  for (const [key, file] of [['ca', caPath], ['cert', url.searchParams.get('sslcert')], ['key', url.searchParams.get('sslkey')]]) {
+    if (file === null) continue;
+    try {
+      ssl[key] = fs.readFileSync(file, 'utf8');
+      if (!ssl[key].trim()) throw new Error('empty file');
+    } catch (error) {
+      throw new Error(`Cannot read PostgreSQL TLS ${key} file "${file}" (${error.code ?? error.message}). Supply a PEM file readable by the server account.`);
+    }
+  }
+  for (const key of ['sslrootcert', 'sslmode', 'ssl', 'sslcert', 'sslkey']) url.searchParams.delete(key);
+  const sslnegotiation = url.searchParams.get('sslnegotiation');
+  url.searchParams.delete('sslnegotiation');
+  return { connectionString: url.href, ssl, ...(sslnegotiation && { sslnegotiation }) };
+}
+
 export function getPostgresConnectionOptions(connectionString, options = {}) {
   const connectionTimeoutMs = parseTimeoutMs(
     options.connectionTimeoutMs ?? process.env.PG_CONNECTION_TIMEOUT_MS,
@@ -1032,7 +1073,7 @@ export function getPostgresConnectionOptions(connectionString, options = {}) {
     DEFAULT_POSTGRES_QUERY_TIMEOUT_MS
   );
   return {
-    connectionString,
+    ...postgresTlsOptions(connectionString, options.rootCert),
     types: POSTGRES_VALUE_TYPES,
     connectionTimeoutMillis: connectionTimeoutMs,
     query_timeout: queryTimeoutMs
@@ -1195,16 +1236,12 @@ async function createDatabase(migrationsPath) {
     }
   }
   
-  // Try to ensure PostgreSQL database exists first
-  if (process.env.DATABASE_URL) {
-    await ensureDatabaseExists();
-  }
-  
   // Try PostgreSQL connection
   if (process.env.DATABASE_URL) {
     safeLog('🐘 Attempting to connect to PostgreSQL...');
 
     try {
+      await ensureDatabaseExists();
       rawConnectionInstance = await createValidatedPostgresPool(process.env.DATABASE_URL);
       rawConnectionInstance.on('acquire', client => {
         ownedPostgresConnections.add(client);
@@ -1231,10 +1268,7 @@ async function createDatabase(migrationsPath) {
       }
     } catch (error) {
       if (error.code === 'MIGRATION_LEDGER_UNSUPPORTED') throw error;
-      throw new Error(
-        'PostgreSQL connection failed. Ensure PostgreSQL is running and DATABASE_URL is correct. ' +
-        'To use SQLite instead, set DB_TYPE=sqlite.'
-      );
+      throw new Error(`PostgreSQL connection failed (${postgresErrorDetail(error)}). Check database access, TLS settings and credentials.`);
     }
   } else {
     throw new Error(

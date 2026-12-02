@@ -6,6 +6,7 @@ import { Pool } from 'pg';
 import { createRequire } from 'module';
 import path from 'path';
 import fs from 'fs';
+import { getPostgresConnectionOptions } from './lib/kyselyDb.js';
 import { ensureEnvironmentLoaded } from './lib/envBootstrap.js';
 import { requireSecureBetterAuthSecret } from './lib/deploymentSecrets.js';
 
@@ -35,7 +36,7 @@ function getDatabase() {
   if (!databaseUrl) {
     throw new Error('DATABASE_URL not configured. Set DATABASE_URL for PostgreSQL, or set DB_TYPE=sqlite for SQLite.');
   }
-  return new Pool({ connectionString: databaseUrl });
+  return new Pool(getPostgresConnectionOptions(databaseUrl));
 }
 
 let authInstance = null;

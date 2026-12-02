@@ -42,7 +42,8 @@ import {
 } from '../../mediasoupServer/lib/deploymentSecrets.js';
 import { selfHostSavedStateInvalid } from '../../mediasoupServer/lib/selfHostedBootstrap.js';
 import { getSelfHostedRuntimePaths } from '../../mediasoupServer/lib/selfHostedRuntimePaths.js';
-import { getSelfHostDdnsProvider } from '../../mediasoupServer/lib/selfHosted/ddns.js';
+import { writeSecretFile } from '../../mediasoupServer/lib/selfHosted/secretFileAcl.js';
+import { getSelfHostDdnsProvider, syncDigitalOceanDnsRecord } from '../../mediasoupServer/lib/selfHosted/ddns.js';
 import {
   TLS_RENEWAL_WINDOW_MS,
   readTlsCertificateNotAfter
@@ -78,9 +79,9 @@ function parseMode(value) {
   return value;
 }
 
-function parseTlsChallengeType(value) {
+function parseTlsChallengeType(value, option = '--tls-challenge-type') {
   if (value !== 'dns-01' && value !== 'http-01') {
-    throw new Error('--tls-challenge-type must be dns-01 or http-01');
+    throw new Error(`${option} must be dns-01 or http-01`);
   }
   return value;
 }
@@ -683,7 +684,7 @@ async function buildGuidedConfig(parsed, paths, saved) {
 }
 
 async function readCloudInputs(parsed, saved) {
-  const options = ['mode', 'domain', 'email', 'public-ip', 'screen-share-bitrate-cap', 'env-file', 'install-root', 'data-root', 'tool-root'];
+  const options = ['mode', 'domain', 'email', 'public-ip', 'screen-share-bitrate-cap', 'env-file', 'tls-challenge', 'dns-provider', 'do-dns-token-file', 'install-root', 'data-root', 'tool-root'];
   for (const key of parsed.values.keys()) {
     if (!options.includes(key)) throw new Error(`--${key} is not a cloud setup option`);
   }
@@ -691,7 +692,7 @@ async function readCloudInputs(parsed, saved) {
     if (!['dry-run', 'skip-dns-check'].includes(key)) throw new Error(`--${key} is not a cloud setup flag`);
   }
 
-  const input = (await readOptionalEnvFile(parsed, ['DOMAIN', 'CERTBOT_EMAIL', 'DATABASE_URL', 'SCREEN_SHARE_MAX_BITRATE_BPS'])).values;
+  const input = (await readOptionalEnvFile(parsed, ['DOMAIN', 'CERTBOT_EMAIL', 'DATABASE_URL', 'SCREEN_SHARE_MAX_BITRATE_BPS', 'DO_DNS_TOKEN', 'TLS_CHALLENGE', 'PG_SSLROOTCERT'])).values;
   const values = new Map([...(saved?.values ?? []), ...input]);
   const domain = requireConfigValue(parsed, values, 'domain', ['DOMAIN']).toLowerCase();
   const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
@@ -716,14 +717,41 @@ async function readCloudInputs(parsed, saved) {
     throw new Error('Setup cannot switch the database of a configured server. Migrate or restore the database before changing server.env.');
   }
   const cap = parseScreenShareMaxBitrateBps(optionalValue(parsed, 'screen-share-bitrate-cap', values.get('SCREEN_SHARE_MAX_BITRATE_BPS')));
-  return { input, values, domain, email, publicIp, databaseUrl, cap };
+  const rootCert = input.get('PG_SSLROOTCERT') ?? values.get('PGSSLROOTCERT');
+  if (rootCert !== undefined) {
+    if (!databaseUrl || !path.isAbsolute(rootCert)) throw new Error('PG_SSLROOTCERT requires DATABASE_URL and an absolute CA certificate path.');
+    await fs.access(rootCert, fs.constants.R_OK).catch(error => {
+      throw new Error(`Cannot read PG_SSLROOTCERT file "${rootCert}" (${error.code}). Install the managed database CA and retry.`);
+    });
+  }
+  const previousChallenge = saved?.bootstrapState.challengeType ?? 'http-01';
+  const challengeType = parseTlsChallengeType(optionalValue(parsed, 'tls-challenge', input.get('TLS_CHALLENGE') ?? previousChallenge), '--tls-challenge');
+  const provider = optionalValue(parsed, 'dns-provider', 'digitalocean');
+  if (provider !== 'digitalocean') throw new Error('Cloud DNS automation requires --dns-provider=digitalocean.');
+  const tokenFile = optionalValue(parsed, 'do-dns-token-file', null);
+  const token = tokenFile === null ? (input.get('DO_DNS_TOKEN') ?? process.env.DO_DNS_TOKEN) : await fs.readFile(tokenFile, 'utf8');
+  delete process.env.DO_DNS_TOKEN;
+  if (token !== undefined && !token.trim()) throw new Error('The supplied DigitalOcean DNS token is empty.');
+  return { input, values, domain, email, publicIp, databaseUrl, cap, rootCert, challengeType, previousChallenge, token: token?.trim() };
 }
 
-async function issueCloudCertificate({ paths, domain, email, liveDir }) {
-  const args = [...certbotBaseArgs({ domain, email }, paths, { type: 'host' }),
-    '--cert-name', domain, '--standalone', '--preferred-challenges', 'http', '--http-01-port', '80', '--keep-until-expiring'];
+async function issueCloudCertificate({ paths, domain, email, liveDir, challengeType, changeChallenge, credentialPath }) {
+  const args = [...certbotBaseArgs({ domain, email }, paths, { type: 'host' }), '--cert-name', domain];
+  const env = { ...process.env };
+  if (challengeType === 'dns-01') {
+    env.SPEAKEASY_ACME_NODE = process.execPath;
+    env.SPEAKEASY_ACME_HOOK = paths.dnsHookPaths.digitalocean;
+    const installedHook = path.join(paths.appRoot, 'scripts', 'self-host', dnsHookFileForProvider('digitalocean'));
+    const runHook = 'exec "${SPEAKEASY_ACME_NODE:-$0}" "${SPEAKEASY_ACME_HOOK:-$1}" "$2"';
+    const command = `env DDNS_TOKEN_FILE=${shellQuote(credentialPath)} /bin/sh -c ${shellQuote(runHook)} ${shellQuote(paths.nodePath)} ${shellQuote(installedHook)}`;
+    args.push('--manual', '--preferred-challenges', 'dns', '--manual-auth-hook', `${command} certbot-auth`,
+      '--manual-cleanup-hook', `${command} certbot-cleanup`);
+  } else {
+    args.push('--standalone', '--preferred-challenges', 'http', '--http-01-port', '80');
+  }
+  args.push(changeChallenge ? '--force-renewal' : '--keep-until-expiring');
   await ensureDir(paths.controlRoot);
-  const issued = await execFileCapture('certbot', args, { timeoutMs: 600_000 });
+  const issued = await execFileCapture('certbot', args, { env, timeoutMs: 600_000 });
   if (issued.error) throw new Error(`Certificate issuance failed: ${issued.stderr || issued.error}`);
   const deployed = await execFileCapture('bash', [path.join(paths.selfHostToolRoot, 'deploy-cloud-certificate.sh'), '--install'], {
     env: { ...process.env, SPEAKEASY_TLS_DIRECTORY: liveDir, RENEWED_LINEAGE: path.join(paths.certRoot, 'live', domain) }
@@ -731,14 +759,33 @@ async function issueCloudCertificate({ paths, domain, email, liveDir }) {
   if (deployed.error) throw new Error(`Certificate deployment failed: ${deployed.stderr || deployed.error}`);
 }
 
-async function verifyCloudDns(domain, publicIp) {
+export async function verifyCloudDns(domain, publicIp, challengeType = 'http-01') {
   const expected = publicIp ? [publicIp] : Object.values(os.networkInterfaces()).flat()
     .filter(address => address.family === 'IPv4' && !address.internal).map(address => address.address);
+  if (challengeType === 'http-01') {
+    const ipv6 = await dns.resolve6(domain).catch(error => {
+      if (['ENODATA', 'ENOTFOUND'].includes(error.code)) return [];
+      throw new Error(`Cannot check AAAA records for ${domain} (${error.code}). Check DNS and retry.`);
+    });
+    if (ipv6.length) throw new Error(`Remove stale AAAA records for ${domain} (${ipv6.join(', ')}). Let's Encrypt prefers IPv6 for HTTP-01. Wait for propagation and retry.`);
+  }
   const records = await dns.resolve4(domain).catch(error => {
     throw new Error(`Cannot resolve the DNS A record for ${domain} (${error.code}). Point it at this host and retry.`);
   });
   if (!records.length || records.some(record => !expected.includes(record))) {
     throw new Error(`Point every A record for ${domain} at this host (${expected.join(', ')}) and retry.`);
+  }
+}
+
+async function waitForCloudDns(domain, publicIp, challengeType, waitMs) {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try { return await verifyCloudDns(domain, publicIp, challengeType); }
+    catch (error) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw error;
+      await new Promise(resolve => setTimeout(resolve, Math.min(DNS_PROOF_INTERVAL_MS, remaining)));
+    }
   }
 }
 
@@ -760,8 +807,12 @@ async function runCloudSetup(parsed, paths, saved, dryRun) {
 }
 
 async function setupCloud(parsed, paths, saved, dryRun) {
-  const { input, values, domain, email, publicIp, databaseUrl, cap } = await readCloudInputs(parsed, saved);
-  if (!dryRun && !parsed.flags.has('skip-dns-check')) await verifyCloudDns(domain, publicIp);
+  const { input, values, domain, email, publicIp, databaseUrl, cap, rootCert, challengeType, previousChallenge, token } = await readCloudInputs(parsed, saved);
+  const credentialPath = path.join(paths.controlRoot, 'digitalocean-dns.token');
+  if (challengeType === 'dns-01' && !token && !(await readSavedFile(credentialPath))?.trim()) {
+    throw new Error('DigitalOcean DNS-01 requires DO_DNS_TOKEN or --do-dns-token-file for certificate renewal.');
+  }
+  if (token && !publicIp) throw new Error('Supply --public-ip for automatic DigitalOcean DNS setup.');
 
   const workerCount = resolveMediasoupWorkerCount({});
   const mediaPort = SELF_HOST_CONTRACT.portPreferences.defaultMedia;
@@ -772,8 +823,8 @@ async function setupCloud(parsed, paths, saved, dryRun) {
   const state = {
     mode: 'cloud', domain, publicOrigin: httpsOrigin(domain, 443),
     database: dbType === 'sqlite' ? { type: dbType, path: sqlitePath } : { type: dbType, source: 'DATABASE_URL' },
-    selected: { localHttpsPort: 443, publicHttpsPort: 443, mediasoupWebRtcPort: mediaPort, acmeHttpChallengePort: 80 },
-    workerCount, challengeType: 'http-01', autoMapRequested: false
+    selected: { localHttpsPort: 443, publicHttpsPort: 443, mediasoupWebRtcPort: mediaPort, acmeHttpChallengePort: challengeType === 'http-01' ? 80 : null },
+    workerCount, challengeType, autoMapRequested: false
   };
   if (dryRun) return state;
 
@@ -788,17 +839,27 @@ async function setupCloud(parsed, paths, saved, dryRun) {
   });
   Object.assign(serverEnv, {
     SPEAKEASY_SELF_HOST: 'true', SPEAKEASY_HOME: paths.dataRoot, SELFHOST_SETUP_MODE: 'cloud', SELFHOST_ENV_FILE: paths.envPath,
-    RUNTIME_TLS_PATH_ALLOWLIST: liveDir, SELFHOST_TLS_CHALLENGE_TYPE: 'http-01',
+    RUNTIME_TLS_PATH_ALLOWLIST: liveDir, SELFHOST_TLS_CHALLENGE_TYPE: challengeType,
     SELFHOST_INCLUDE_ACME_HTTP_ROLE: 'false', SELFHOST_AUTO_MAP_PORTS: 'false',
     DDNS_MODE: 'bring-your-own-domain', CERTBOT_EMAIL: email
   });
   if (dbType === 'postgres') serverEnv.MIGRATION_SNAPSHOT_DIR = values.get('MIGRATION_SNAPSHOT_DIR') ?? path.join(paths.dataRoot, 'migration-snapshots');
   if (cap !== undefined) serverEnv.SCREEN_SHARE_MAX_BITRATE_BPS = cap;
 
-  await issueCloudCertificate({ paths, domain, email, liveDir });
+  if (rootCert !== undefined) serverEnv.PGSSLROOTCERT = rootCert;
+  if (token) {
+    await syncDigitalOceanDnsRecord({ domain, ipv4: publicIp, token, removeStaleAaaa: true });
+  }
+  if (!parsed.flags.has('skip-dns-check')) await waitForCloudDns(domain, publicIp, challengeType, token ? DNS_PROOF_TIMEOUT_MS : 0);
+  if (token && challengeType === 'dns-01') {
+    await ensureDir(paths.controlRoot);
+    writeSecretFile(credentialPath, token);
+  }
+  await issueCloudCertificate({ paths, domain, email, liveDir, challengeType, changeChallenge: saved && challengeType !== previousChallenge, credentialPath });
+  if (challengeType === 'http-01') await fs.rm(credentialPath, { force: true });
 
   if (serverEnv.BETTER_AUTH_SECRET === undefined) delete serverEnv.BETTER_AUTH_SECRET;
-  const preserved = saved?.entries.filter(({ key }) => !Object.hasOwn(serverEnv, key)).map(({ raw }) => raw) ?? [];
+  const preserved = saved?.entries.filter(({ key }) => key !== 'DO_DNS_TOKEN' && !Object.hasOwn(serverEnv, key)).map(({ raw }) => raw) ?? [];
   await ensureDir(paths.configRoot);
   await ensureDir(paths.dataRoot);
   await writeJson(paths.bootstrapStatePath, state);

@@ -56,19 +56,20 @@ export function migrationSnapshotDirectory({ required = true } = {}) {
   return directory;
 }
 
-export function postgresEnvironment(databaseUrl) {
+export function postgresEnvironment(databaseUrl, rootCert = process.env.PGSSLROOTCERT) {
   const url = new URL(databaseUrl);
   if (!['postgres:', 'postgresql:'].includes(url.protocol)) throw new Error('DATABASE_URL must use PostgreSQL');
   if (['host', 'port', 'user', 'password', 'database'].some(key => url.searchParams.has(key))) {
     throw new Error('DATABASE_URL connection identity must use the URL authority and path, not query parameters');
   }
-  const { ssl } = new Client(getPostgresConnectionOptions(databaseUrl)).connectionParameters;
+  const { ssl } = new Client(getPostgresConnectionOptions(databaseUrl, { rootCert })).connectionParameters;
   const sslmode = ssl === false ? 'disable' : ssl.rejectUnauthorized === false ? 'require'
     : typeof ssl.checkServerIdentity === 'function' ? 'verify-ca' : 'verify-full';
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^PG/u.test(key)));
   return { ...env, PGHOST: url.hostname, PGPORT: url.port || '5432', PGUSER: decodeURIComponent(url.username),
     PGPASSWORD: decodeURIComponent(url.password), PGDATABASE: decodeURIComponent(url.pathname.slice(1)),
     PGSSLMODE: sslmode,
+    ...(rootCert ? { PGSSLROOTCERT: rootCert } : {}),
     ...Object.fromEntries(['sslrootcert', 'sslcert', 'sslkey'].filter(key => url.searchParams.has(key))
       .map(key => [`PG${key.toUpperCase()}`, url.searchParams.get(key)])) };
 }
@@ -528,7 +529,8 @@ export async function restorePostgresMigrationSnapshot(receiptPath, savedEnvFile
     }
     savedUrl = saved.DATABASE_URL;
     if (saved.DB_TYPE !== 'postgres' || !savedUrl) throw new Error(`Restore refused: ${savedEnvFile} must contain DB_TYPE=postgres and DATABASE_URL. Nothing was restored.`);
-    const env = postgresEnvironment(savedUrl);
+    const rootCert = saved.PGSSLROOTCERT ?? null;
+    const env = postgresEnvironment(savedUrl, rootCert);
     const source = { host: env.PGHOST, port: env.PGPORT, database: env.PGDATABASE, user: env.PGUSER };
     if (Object.keys(source).some(key => source[key] !== receipt.source[key])) {
       throw new Error(`Restore refused: ${savedEnvFile} connects to database ${source.database} on ${source.host}:${source.port} as ${source.user}, but the backup ${receipt.file} was taken from database ${receipt.source.database} on ${receipt.source.host}:${receipt.source.port} as ${receipt.source.user}. Nothing was restored.`);
@@ -537,7 +539,7 @@ export async function restorePostgresMigrationSnapshot(receiptPath, savedEnvFile
     const entries = postgresSnapshotObjects(stdout);
     const schemas = [...new Set(entries.map(entry => entry.schema))];
     const expected = new Set(entries.map(entry => entry.description));
-    const client = new Client(getPostgresConnectionOptions(savedUrl));
+    const client = new Client(getPostgresConnectionOptions(savedUrl, { rootCert }));
     try {
       await client.connect();
       const size = await client.query('SELECT pg_database_size(current_database()) AS bytes');
