@@ -209,6 +209,15 @@ function verifyUpdatePublishOutput(options = {}) {
     }
   }
 
+  if (options.stagedDir !== undefined) {
+    for (const file of [latestYmlPath, authenticity.manifestPath, authenticity.signaturePath]) {
+      const name = path.basename(file);
+      if (!fs.readFileSync(path.join(options.stagedDir, name)).equals(fs.readFileSync(file))) {
+        throw new Error(`Staged ${name} differs from the verified build output`);
+      }
+    }
+  }
+
   return {
     publishDir,
     latestYmlPath,
@@ -231,7 +240,9 @@ function main() {
   if (!identityArg) {
     throw new Error('--identity=release|test is required');
   }
-  const result = verifyUpdatePublishOutput({ platformKey, identityKey: identityArg.slice('--identity='.length), publishDir });
+  const stageArg = process.argv.find((arg) => arg.startsWith('--staged-dir='));
+  const stagedDir = stageArg?.slice('--staged-dir='.length);
+  const result = verifyUpdatePublishOutput({ platformKey, identityKey: identityArg.slice('--identity='.length), publishDir, stagedDir });
   console.log(`[client-release] Verified signed update metadata: ${relativeToRoot(path.resolve(__dirname, '..', '..'), result.latestYmlPath)}`);
   console.log(`[client-release] Referenced files: ${result.referencedFiles.join(', ')}`);
 }

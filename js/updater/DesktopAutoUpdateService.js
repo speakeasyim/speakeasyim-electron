@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const { EventEmitter } = require('events');
 const { compare: compareVersions } = require('semver');
+const { updateFailureNotice } = require('./updateFailureNotice.mjs');
 const { verifyWindowsCodeSignature } = require('./WindowsCodeSignature');
 const { createUpdateArtifactAuthenticator, verifyArtifactFile, hashFileSha512Sync, RELEASE_KEY_PIN_PREFERENCE_KEY, FEED_HOST_PIN_PREFERENCE_KEY, UPDATE_AUTHENTICITY_SCHEMA_VERSION } = require('./UpdateArtifactAuthenticity');
 
@@ -11,8 +12,6 @@ const DEFAULT_AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_AUTO_CHECK_INITIAL_DELAY_MS = 20 * 1000;
 const STABLE_UPDATE_CHANNEL = 'latest';
 const DOWNLOAD_FAILURE_SOURCE_EVENTS = new Set(['download-requested', 'download-progress']);
-const AUTHENTICITY_MANIFEST_FILE = 'latest-authenticity.json';
-const AUTHENTICITY_SIGNATURE_FILE = 'latest-authenticity.json.sig';
 const AUTOMATIC_CHECK_TRIGGERS = new Set(['scheduled-initial', 'scheduled-interval']);
 const TRAY_CHECK_TRIGGER = 'tray';
 const NO_AFFECTED_SERVERS = Object.freeze([]);
@@ -287,19 +286,6 @@ function createApplyOutcome(outcome, error = null) {
     return { success: outcome === 'launched' || outcome === 'relaunch-scheduled', outcome, error };
 }
 
-const APPLY_REFUSAL_DIALOG_GUIDANCE = Object.freeze({
-    'update-awaiting-restart': 'An earlier update is waiting for Speakeasy to restart. Quit and reopen Speakeasy to finish it.',
-    'service-disposed': 'Speakeasy is closing. Reopen Speakeasy to check for the update again.',
-    'update-authority-changed': 'The update changed while it was being installed. Quit and reopen Speakeasy to check for the current update.',
-    'update-installer-unavailable': 'The downloaded installer could not be found. Quit and reopen Speakeasy to check the download again.',
-    'updater-missing-install-verified-update': 'This copy of Speakeasy cannot install updates itself. Install the new version manually.',
-    'updater-not-configured': 'Speakeasy has no update settings loaded. Quit and reopen Speakeasy to load them.',
-    'update-not-downloaded': 'The update download is no longer held. Quit and reopen Speakeasy to check for the update again.'
-});
-const UNVERIFIED_APPLY_REFUSAL_DIALOG_GUIDANCE = 'Speakeasy could not verify the downloaded update. Quit and reopen Speakeasy to check it again.';
-const APPLY_FAILURE_KEPT_DIALOG_GUIDANCE = 'Speakeasy could not start the update. The download is kept. To try again, select Install in Settings, under App Updates, or quit and reopen Speakeasy.';
-const APPLY_FAILURE_REMOVED_DIALOG_GUIDANCE = 'Speakeasy could not install the downloaded update and removed it. To download it again, select Check Now in Settings, under App Updates, or quit and reopen Speakeasy.';
-
 function appImageReplacementPaths(launcherPath) {
     return Object.freeze({ staged: `${launcherPath}.next`, previous: `${launcherPath}.previous` });
 }
@@ -546,6 +532,7 @@ class DesktopAutoUpdateService {
             downloadFailed: false,
             latestVersion: null,
             downloadedVersion: null,
+            applyRefusal: null,
             lastCheckAt: null,
             lastError: null,
             lastEvent: 'init',
@@ -577,8 +564,18 @@ class DesktopAutoUpdateService {
         if (this._updateOfferPromise) {
             return this._updateOfferPromise;
         }
-        const operation = this._offerUpdate(trigger).catch((error) => {
-            this._log('error', 'Update offer failed: %s', error?.message || String(error));
+        const operation = this._offerUpdate(trigger).catch(async (error) => {
+            const message = error?.message ?? String(error);
+            this._setState({ lastEvent: 'offer-failed', lastError: message });
+            this._emitTelemetry('offer-failed', { trigger, message });
+            this._log('error', 'Update offer failed: %s', message);
+            if (!this._disposed && !AUTOMATIC_CHECK_TRIGGERS.has(trigger)) {
+                try {
+                    await this.updateOfferPrompt.showUpdateFailure(updateFailureNotice('offer-failed').guidance);
+                } catch (dialogError) {
+                    this._log('error', 'Could not display the update failure dialog: %o', dialogError);
+                }
+            }
         }).finally(() => {
             if (this._updateOfferPromise === operation) {
                 this._updateOfferPromise = null;
@@ -600,7 +597,9 @@ class DesktopAutoUpdateService {
                 } catch (error) {
                     const message = error?.message || String(error);
                     this._log('error', 'Resetting update trust failed: %s', message);
-                    await this.updateOfferPrompt.showUpdateFailure(`Resetting update trust failed: ${message}`);
+                    this._setState({ lastEvent: 'release-key-pin-reset-failed', lastError: message });
+                    this._emitTelemetry('release-key-pin-reset-failed', { trigger, message });
+                    await this.updateOfferPrompt.showUpdateFailure(updateFailureNotice('release-key-pin-reset-failed').guidance);
                     return false;
                 }
             }
@@ -626,7 +625,7 @@ class DesktopAutoUpdateService {
         if (!check.success) {
             if (!automatic) {
                 this._log('error', 'Update check failed: %s', check.error);
-                await this.updateOfferPrompt.showUpdateFailure(`Checking for updates failed: ${check.error}`);
+                await this.updateOfferPrompt.showUpdateFailure(updateFailureNotice(check.error === 'updater-not-configured' ? 'updater-unavailable' : 'check-failed').guidance);
             }
             return;
         }
@@ -643,15 +642,16 @@ class DesktopAutoUpdateService {
         let authentication;
         let affectedServers;
         try {
-            authentication = await this._authenticateLatestManifest(trigger);
+            authentication = await this._authenticateOfferedManifest(trigger);
             affectedServers = await this._readServerReadiness(authentication.manifest);
         } catch (error) {
             const message = error?.message || String(error);
-            this._setState({ lastEvent: 'offer-authenticity-failed', lastError: message });
-            this._emitTelemetry('offer-authenticity-failed', { trigger, message });
+            const event = error?.code === 'release-key-pin-damaged' ? error.code : 'offer-authenticity-failed';
+            this._setState({ lastEvent: event, lastError: message });
+            this._emitTelemetry(event, { trigger, message });
             if (!automatic) {
                 this._log('error', 'Update offer failed: %s', message);
-                await this.updateOfferPrompt.showUpdateFailure(`Checking ${version} failed: ${message}`);
+                await this.updateOfferPrompt.showUpdateFailure(updateFailureNotice(event, message).guidance);
             }
             return;
         }
@@ -674,9 +674,10 @@ class DesktopAutoUpdateService {
         }
         if (!(this.state.updateDownloaded && this._verifiedUpdate?.manifest.version === version)) {
             const download = await this._coalesceDownload(trigger, (canReplaceApply) => this._downloadVerified(trigger, authentication, canReplaceApply));
+            if (this._disposed) return;
             if (!download.success) {
                 this._log('error', 'Update download failed: %s', download.error);
-                await this.updateOfferPrompt.showUpdateFailure(`Downloading ${version} failed: ${download.error}`);
+                await this.updateOfferPrompt.showUpdateFailure(updateFailureNotice(download.error === 'update-authority-changed' ? 'download-changed' : this.state.lastEvent, download.error).guidance);
                 return;
             }
         }
@@ -687,23 +688,11 @@ class DesktopAutoUpdateService {
         }
         if (!apply.success) {
             this._log('error', 'Update install did not start (%s): %s', apply.outcome, apply.error);
-            await this.updateOfferPrompt.showUpdateFailure(`Version ${version} was not installed. ${this._getApplyFailureDialogGuidance(apply, version)}`);
+            let event = 'install-failed';
+            if (apply.outcome === 'refused') event = 'apply-refused';
+            if (apply.outcome === 'failed' && this.state.lastEvent.startsWith('apply-')) event = this.state.lastEvent;
+            await this.updateOfferPrompt.showUpdateFailure(`Version ${version} was not installed. ${updateFailureNotice(event, apply.error).guidance}`);
         }
-    }
-
-    _getApplyFailureDialogGuidance(apply, version) {
-        if (apply.outcome === 'refused') {
-            return Object.hasOwn(APPLY_REFUSAL_DIALOG_GUIDANCE, apply.error)
-                ? APPLY_REFUSAL_DIALOG_GUIDANCE[apply.error]
-                : UNVERIFIED_APPLY_REFUSAL_DIALOG_GUIDANCE;
-        }
-        if (apply.outcome !== 'failed') {
-            throw new Error(`Unknown update apply outcome: ${apply.outcome}`);
-        }
-        if (this.state.lastEvent === 'apply-windows-signature-failed') return apply.error;
-        return this.state.updateDownloaded && this.state.downloadedVersion === version
-            ? APPLY_FAILURE_KEPT_DIALOG_GUIDANCE
-            : APPLY_FAILURE_REMOVED_DIALOG_GUIDANCE;
     }
 
     resetReleaseKeyPin(trigger) {
@@ -810,8 +799,6 @@ class DesktopAutoUpdateService {
                     writeReleaseKeyPin: (value) => this.setPreference(RELEASE_KEY_PIN_PREFERENCE_KEY, value),
                     replaceDamagedReleaseKeyPin: ({ row, reason, replacement }) => this.setAsidePreferenceAndReplace(
                         RELEASE_KEY_PIN_PREFERENCE_KEY, row, `release_key_pin_${reason}`, replacement),
-                    manifestFileName: AUTHENTICITY_MANIFEST_FILE,
-                    signatureFileName: AUTHENTICITY_SIGNATURE_FILE,
                     fetchFn: this.fetchFn
                 });
             } catch (error) {
@@ -875,6 +862,7 @@ class DesktopAutoUpdateService {
                 autoInstallOnAppQuit: false,
                 autoCheck,
                 downloadFailed: false,
+                ...(!this.state.updateDownloaded ? { applyRefusal: null } : {}),
                 lastEvent: 'configured',
                 lastError: null
             });
@@ -961,7 +949,7 @@ class DesktopAutoUpdateService {
         return this._artifactAuthenticator.isAllowedFeedOrigin(origin);
     }
 
-    async _authenticateLatestManifest(trigger) {
+    async _authenticateOfferedManifest(trigger) {
         const pinWasDamaged = this.state.releaseKeyPin?.status === 'damaged';
         try {
             const feedUrl = this._configuredFeedUrl;
@@ -1010,10 +998,10 @@ class DesktopAutoUpdateService {
             let authentication;
             let affectedServers;
             try {
-                authentication = await this._authenticateLatestManifest(trigger);
+                authentication = await this._authenticateOfferedManifest(trigger);
                 affectedServers = await this._readServerReadiness(authentication.manifest);
             } catch (error) {
-                return this._failDownloadAuthenticity(trigger, error);
+                return this._failDownload(trigger, error, 'download-authenticity-failed');
             }
             if (this._disposed) return { success: false, error: 'service-disposed' };
             if (affectedServers.length > 0 &&
@@ -1029,7 +1017,10 @@ class DesktopAutoUpdateService {
         const { manifest } = authentication;
         if (authentication.feedUrl !== this._configuredFeedUrl) return { success: false, error: 'update-authority-changed' };
         if (this._verifiedUpdate && compareVersions(manifest.version, this._verifiedUpdate.manifest.version) < 0) {
-            return { success: false, error: 'The offered update is older than the saved verified download' };
+            const message = 'The offered update is older than the saved verified download';
+            this._setState({ lastEvent: 'older-download-refused', lastError: message });
+            this._emitTelemetry('older-download-refused', { trigger, message });
+            return { success: false, error: message };
         }
         this._clearPendingDownload();
         const operation = Object.freeze({ authentication, feedUrl: this._configuredFeedUrl, updater: this._updater });
@@ -1037,10 +1028,12 @@ class DesktopAutoUpdateService {
         this._setState({
             downloadInProgress: true,
             downloadFailed: false,
+            applyRefusal: null,
             lastEvent: 'download-requested',
             lastError: null
         });
         this._emitTelemetry('download-requested', { trigger });
+        let failureEvent = 'download-failed';
         try {
             if (this._disposed) return { success: false, error: 'service-disposed' };
             if (this._verifiedUpdate) {
@@ -1049,6 +1042,7 @@ class DesktopAutoUpdateService {
             }
             const previous = this._verifiedUpdate;
             const result = await operation.updater.downloadUpdate();
+            failureEvent = 'download-authenticity-failed';
             if (this._disposed) return { success: false, error: 'service-disposed' };
             if (this._downloadOperation !== operation || this._configuredFeedUrl !== operation.feedUrl) {
                 return { success: false, error: 'update-authority-changed' };
@@ -1084,22 +1078,27 @@ class DesktopAutoUpdateService {
         } catch (error) {
             if (this._disposed) return { success: false, error: 'service-disposed' };
             if (this._configuredFeedUrl !== operation.feedUrl) return { success: false, error: 'update-authority-changed' };
-            return this._failDownloadAuthenticity(trigger, error);
+            return this._failDownload(trigger, error, failureEvent);
         } finally {
             if (this._downloadOperation === operation) this._downloadOperation = null;
         }
     }
 
-    _failDownloadAuthenticity(trigger, error) {
+    _failDownload(trigger, error, event) {
+        const message = error?.message || String(error);
+        if (error?.code === 'release-key-pin-damaged') event = error.code;
+        if (error?.code === 'ERR_UPDATER_INVALID_SIGNATURE') event = 'windows-signature-failed';
+        const clearRefusal = !this.state.updateDownloaded;
         this._clearPendingDownload();
         this._setState({
             downloadInProgress: false,
             downloadFailed: true,
-            lastError: error?.message || String(error),
-            lastEvent: 'download-authenticity-failed'
+            ...(clearRefusal ? { applyRefusal: null } : {}),
+            lastError: message,
+            lastEvent: event
         });
-        this._emitTelemetry('download-authenticity-failed', { trigger, message: error?.message || String(error) });
-        return { success: false, reason: error.code || 'update-verification-failed', error: error?.message || String(error) };
+        this._emitTelemetry(event, { trigger, message });
+        return { success: false, reason: error?.code ?? 'update-verification-failed', error: message };
     }
 
     applyUpdate(trigger = 'manual') {
@@ -1133,32 +1132,33 @@ class DesktopAutoUpdateService {
             return 'update-authority-changed';
         }
         try { this._artifactAuthenticator.validateProof(record); }
-        catch (error) { return error.message; }
+        catch (error) { return error?.message || 'update-proof-unverified'; }
         return null;
     }
 
     async _applyUpdate(trigger) {
-        if (this._disposed) {
-            return createApplyOutcome('refused', 'service-disposed');
-        }
-        if (!this._updater || !this.state.configured) {
-            return createApplyOutcome('refused', 'updater-not-configured');
-        }
-        if (!this.state.updateDownloaded || !this._verifiedUpdate) {
-            return createApplyOutcome('refused', 'update-not-downloaded');
-        }
-        if (typeof this._updater.installVerifiedUpdate !== 'function') {
-            return createApplyOutcome('refused', 'updater-missing-install-verified-update');
-        }
         const record = this._verifiedUpdate;
-        const version = record.manifest.version;
+        const version = record?.manifest.version ?? null;
+        const downloadedVersion = this.state.downloadedVersion;
+        const refuse = (reason) => {
+            this._log('warn', 'Update install refused: %s', reason);
+            if (this._verifiedUpdate === record && this.state.downloadedVersion === downloadedVersion) {
+                this._setState({ applyRefusal: reason, lastEvent: 'apply-refused', lastError: null });
+                this._emitTelemetry('apply-refused', { trigger, version });
+            }
+            return createApplyOutcome('refused', reason);
+        };
+        if (this._disposed) return refuse('service-disposed');
+        if (!this._updater || !this.state.configured) return refuse('updater-not-configured');
+        if (!this.state.updateDownloaded || !record) return refuse('update-not-downloaded');
+        if (typeof this._updater.installVerifiedUpdate !== 'function') return refuse('updater-missing-install-verified-update');
         const updater = this._updater;
-        this._setState({ lastEvent: 'apply-requested', lastError: null });
+        this._setState({ applyRefusal: null, lastEvent: 'apply-requested', lastError: null });
         this._emitTelemetry('apply-requested', { trigger });
         try {
             const admissionRefusal = this._getApplyRefusal(record, version, updater);
             if (admissionRefusal) {
-                return createApplyOutcome('refused', admissionRefusal);
+                return refuse(admissionRefusal);
             }
             await this._artifactAuthenticator.revalidate(record, {
                 appId: this.updateAppId,
@@ -1168,40 +1168,52 @@ class DesktopAutoUpdateService {
             });
             const refusal = this._getApplyRefusal(record, version, updater);
             if (refusal) {
-                return createApplyOutcome('refused', refusal);
+                return refuse(refusal);
             }
             const policy = record.manifest.windowsSignature;
             if (policy?.policy === 'required') {
-                const failure = await updater.verifyUpdateCodeSignature(policy.publisherNames, record.artifact.filePath);
+                let failure;
+                try {
+                    failure = await updater.verifyUpdateCodeSignature(policy.publisherNames, record.artifact.filePath);
+                } catch (error) {
+                    failure = error?.message || String(error);
+                }
                 const signatureCheckRefusal = this._getApplyRefusal(record, version, updater);
-                if (signatureCheckRefusal) return createApplyOutcome('refused', signatureCheckRefusal);
+                if (signatureCheckRefusal) return refuse(signatureCheckRefusal);
                 if (failure !== null) {
                     this._setState({ lastEvent: 'apply-windows-signature-failed', lastError: failure });
                     this._emitTelemetry('apply-windows-signature-failed', { trigger, message: failure });
                     return createApplyOutcome('failed', failure);
                 }
             }
-            const result = await updater.installVerifiedUpdate({
-                artifact: record.artifact,
-                isAdminRightsRequired: record.isAdminRightsRequired,
-                isCurrent: () => this._getApplyRefusal(record, version, updater) === null,
-                onReplaced: () => { this._appImageStartupRetirementPending = false; }
-            });
-            if (result.outcome === 'refused') {
-                return createApplyOutcome('refused', this._getApplyRefusal(record, version, updater) || result.error);
+            let result;
+            try {
+                result = await updater.installVerifiedUpdate({
+                    artifact: record.artifact,
+                    isAdminRightsRequired: record.isAdminRightsRequired,
+                    isCurrent: () => this._getApplyRefusal(record, version, updater) === null,
+                    onReplaced: () => { this._appImageStartupRetirementPending = false; }
+                });
+            } catch (error) {
+                const refusal = this._getApplyRefusal(record, version, updater);
+                if (refusal) return refuse(refusal);
+                result = createApplyOutcome('failed', error?.message ?? String(error));
             }
-            if (result.outcome === 'unconfirmed') {
+            if (result?.outcome === 'refused') {
+                const reason = this._getApplyRefusal(record, version, updater) ?? result.error;
+                return refuse(reason || 'install-refused');
+            }
+            if (result?.outcome === 'unconfirmed') {
                 this._setState({ lastEvent: 'apply-elevation-requested', lastError: null });
                 this._emitTelemetry('apply-elevation-requested', { trigger });
                 return result;
             }
-            if (!result.success) {
-                this._setState({ lastEvent: 'apply-handoff-failed', lastError: result.error });
-                if (result.outcome === 'failed') {
-                    this._log('error', 'Update installer handoff failed: %s', result.error);
-                }
-                this._emitTelemetry('apply-handoff-failed', { trigger, outcome: result.outcome, message: result.error });
-                return result;
+            if (!result?.success || !['launched', 'relaunch-scheduled'].includes(result.outcome)) {
+                const message = result?.error || 'Installer returned an unexpected outcome';
+                this._setState({ lastEvent: 'apply-handoff-failed', lastError: message });
+                this._log('error', 'Update installer handoff failed: %s (%o)', message, result);
+                this._emitTelemetry('apply-handoff-failed', { trigger, message });
+                return createApplyOutcome('failed', message);
             }
             this.setTimeoutFn(() => {
                 if (!this._disposed) {
@@ -1212,10 +1224,10 @@ class DesktopAutoUpdateService {
         } catch (error) {
             const refusal = this._getApplyRefusal(record, version, updater);
             if (refusal) {
-                return createApplyOutcome('refused', refusal);
+                return refuse(refusal);
             }
             const message = error?.message || String(error);
-            this._resetVerifiedUpdate();
+            this._resetVerifiedUpdate({ keepArtifact: true });
             this._setState({ lastEvent: 'apply-authenticity-failed', lastError: message });
             this._log('error', 'Update apply failed: %s', message);
             this._emitTelemetry('apply-authenticity-failed', { trigger, message });
@@ -1397,13 +1409,13 @@ class DesktopAutoUpdateService {
         this._emitTelemetry('verified-update-discarded', { message });
     }
 
-    _resetVerifiedUpdate() {
+    _resetVerifiedUpdate({ keepArtifact = false } = {}) {
         try {
             fs.rmSync(this.verifiedUpdateRecordPath, { force: true });
         } catch (error) {
             if (error.code !== 'ENOTDIR') throw error;
         }
-        this._removeRetainedUpdateArtifact(this._verifiedUpdate);
+        if (!keepArtifact) this._removeRetainedUpdateArtifact(this._verifiedUpdate);
         this._verifiedUpdate = null;
         this._restoringUpdate = null;
         this._clearPendingDownload();
@@ -1595,7 +1607,7 @@ class DesktopAutoUpdateService {
                 updateAvailable: true,
                 downloadFailed: false,
                 latestVersion: availableVersion,
-                ...(heldVersion !== availableVersion ? { updateDownloaded: false, downloadedVersion: null } :
+                ...(heldVersion !== availableVersion ? { updateDownloaded: false, downloadedVersion: null, applyRefusal: null } :
                     this._verifiedUpdate && this._downloadOperation === null ? { updateDownloaded: true, downloadedVersion: heldVersion } : {}),
                 lastEvent: 'update-available',
                 lastError: null
@@ -1610,6 +1622,7 @@ class DesktopAutoUpdateService {
                 updateAvailable: false,
                 downloadInProgress: false,
                 downloadFailed: false,
+                applyRefusal: null,
                 latestVersion: info?.version || this.state.latestVersion,
                 lastEvent: 'update-not-available',
                 lastError: null
@@ -1660,7 +1673,7 @@ class DesktopAutoUpdateService {
             }
             this._setState({
                 ...(shouldMarkDownloadFailure ? { checkInProgress: false, downloadInProgress: false, downloadFailed: true } : {}),
-                lastEvent: 'updater-error',
+                lastEvent: shouldMarkDownloadFailure ? 'download-failed' : 'updater-error',
                 lastError: message
             });
             this._emitTelemetry('updater-error', {
@@ -1730,9 +1743,12 @@ class DesktopAutoUpdateService {
         if (this._disposed) {
             return;
         }
+        const clearRefusal = Object.hasOwn(partialState, 'downloadedVersion')
+            && partialState.downloadedVersion !== this.state.downloadedVersion;
         this.state = {
             ...this.state,
             ...partialState,
+            ...(clearRefusal ? { applyRefusal: null } : {}),
             currentVersion: this._getCurrentVersion()
         };
     }
@@ -1778,8 +1794,6 @@ module.exports = {
     DEFAULT_AUTO_CHECK_INTERVAL_MS,
     DEFAULT_AUTO_CHECK_INITIAL_DELAY_MS,
     STABLE_UPDATE_CHANNEL,
-    AUTHENTICITY_MANIFEST_FILE,
-    AUTHENTICITY_SIGNATURE_FILE,
     normalizeBakedFeedUrl,
     resolvePackagedFeedUrl,
     resolvePackagedAuthenticityTrust,

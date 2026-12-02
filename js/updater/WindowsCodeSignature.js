@@ -4,6 +4,8 @@ const { execFile } = require('node:child_process');
 const path = require('node:path');
 const { promisify } = require('node:util');
 
+const { windowsSignatureGuidance } = require('./updateFailureNotice.mjs');
+
 const runCommand = promisify(execFile);
 const signatureCommand = [
     "$ErrorActionPreference = 'Stop'",
@@ -15,14 +17,14 @@ const signatureCommand = [
 
 async function verifyWindowsCodeSignature(publisherNames, filePath, run = runCommand) {
     if (!Array.isArray(publisherNames) || publisherNames.length === 0 || publisherNames.some((name) => typeof name !== 'string' || name.trim().length === 0)) {
-        return 'Installation blocked. The update has invalid publisher names. Contact the release publisher for a corrected update.';
+        return windowsSignatureGuidance.publishers;
     }
     if (typeof filePath !== 'string' || filePath.trim().length === 0) {
-        return 'Installation blocked. The installer path is missing. Download the update again.';
+        return windowsSignatureGuidance.path;
     }
     const systemRoot = process.env.SystemRoot;
     if (!/^[A-Za-z]:\\/.test(systemRoot)) {
-        return 'Installation blocked. Windows could not locate its system directory. Check the SystemRoot setting and retry the update.';
+        return windowsSignatureGuidance.systemDirectory;
     }
     const executable = path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     let result;
@@ -34,27 +36,27 @@ async function verifyWindowsCodeSignature(publisherNames, filePath, run = runCom
             encoding: 'utf8'
         });
     } catch (error) {
-        if (error?.code === 'ENOENT') return 'Installation blocked. Windows PowerShell is unavailable. Restore Windows PowerShell and retry the update.';
-        if (error?.killed) return 'Installation blocked. Windows PowerShell timed out checking the installer signature. Retry the update.';
-        return 'Installation blocked. Windows PowerShell failed to check the installer signature. Check that Get-AuthenticodeSignature and ConvertTo-Json can run, then retry the update.';
+        if (error?.code === 'ENOENT') return windowsSignatureGuidance.missingPowerShell;
+        if (error?.killed) return windowsSignatureGuidance.timeout;
+        return windowsSignatureGuidance.command;
     }
-    if (result.stderr) return 'Installation blocked. Windows PowerShell reported an error checking the installer signature. Check Windows PowerShell and retry the update.';
+    if (result.stderr) return windowsSignatureGuidance.stderr;
 
     let signature;
     try {
         signature = JSON.parse(result.stdout);
     } catch {
-        return 'Installation blocked. Windows PowerShell returned an unreadable signature result. Check Windows PowerShell and retry the update.';
+        return windowsSignatureGuidance.output;
     }
     const hasSigner = typeof signature?.Subject === 'string' && signature.Subject.trim().length > 0;
     if (signature?.Status !== 'Valid' || !hasSigner) {
-        return 'Installation blocked. The installer has no valid Windows signature. Contact the release publisher for a signed update.';
+        return windowsSignatureGuidance.signature;
     }
     if (typeof signature.Path !== 'string' || path.win32.normalize(signature.Path) !== path.win32.normalize(filePath)) {
-        return 'Installation blocked. Windows did not verify the downloaded installer path. Download the update again.';
+        return windowsSignatureGuidance.verifiedPath;
     }
     if (!publisherNames.includes(signature.Subject)) {
-        return 'Installation blocked. The installer signature does not match the expected publisher. Contact the release publisher for a signed update.';
+        return windowsSignatureGuidance.publisher;
     }
     return null;
 }
