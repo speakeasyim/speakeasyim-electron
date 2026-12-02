@@ -117,22 +117,18 @@ export class CallManager {
         this._ringTimeout = null;
         this._callToastNode = null;
         this._callToastAnimation = null;
-        this._endingCall = false;
-        this._endCallPromise = null;
-        this._cleanupPromise = null;
+        this._pendingResponse = null;
+        this._pendingLeaves = new Map();
+        this._pendingMediaCleanups = new Map();
         this._callRecovery = null;
         this._callResync = null;
         this._destroyed = false;
         this._destroyPromise = null;
         this._elements = this._cacheUiElements();
-        this._handleAcceptClick = async () => {
-            if (this._destroyed) return;
-            await this.acceptConversationCallCommand();
-        };
-        this._handleDeclineClick = async () => {
-            if (this._destroyed) return;
-            await this.declineConversationCallCommand();
-        };
+        this._handleAcceptClick = () => this._respondFromOverlay(this.acceptConversationCallCommand,
+            "Couldn't answer the call. You can call back from the conversation.");
+        this._handleDeclineClick = () => this._respondFromOverlay(this.declineConversationCallCommand,
+            "Couldn't decline the call. If it rings again, you can decline it then.");
 
         this._bindUI();
     }
@@ -152,6 +148,27 @@ export class CallManager {
         const { acceptBtn, declineBtn } = this._elements;
         if (acceptBtn) acceptBtn.addEventListener('click', this._handleAcceptClick);
         if (declineBtn) declineBtn.addEventListener('click', this._handleDeclineClick);
+    }
+
+    async _respondFromOverlay(command, failureNotice) {
+        const call = this.activeCall;
+        if (this._destroyed || this._pendingResponse || call?.status !== 'ringing-in') return;
+        this._setPendingResponse(call);
+        try {
+            await command();
+        } catch (error) {
+            this.logger?.client?.error?.('[CallManager] Incoming call response failed', error);
+            if (!this._destroyed) this._showCallToast(failureNotice);
+        } finally {
+            if (this._pendingResponse === call) this._setPendingResponse(null);
+        }
+    }
+
+    _setPendingResponse(call) {
+        this._pendingResponse = call;
+        const { acceptBtn, declineBtn } = this._elements;
+        if (acceptBtn) acceptBtn.disabled = call !== null;
+        if (declineBtn) declineBtn.disabled = call !== null;
     }
 
     _sendCallRequest(socket, event, data = {}) {
@@ -338,22 +355,14 @@ export class CallManager {
         return EXPECTED_CALL_FLOW_REJECTION_CODES.has(String(error?.code || '').trim());
     }
 
-    /**
-     * a call start/join request the server rejected before any call
-     * state existed locally. Expected call-flow outcomes become a visible
-     * toast; anything else propagates as a real error.
-     */
     async _handleCallFlowRejection(error, reason, targetCallId) {
-        if (!this._isExpectedCallFlowRejection(error)) {
-            throw error;
-        }
-        this._showCallToast(String(error.message || 'Call unavailable'));
         if (targetCallId && this.activeCall?.callId === targetCallId) {
-            const rejectedCall = this.activeCall;
             this._stopRinging();
             this._hideIncomingCallOverlay();
-            await this._cleanup(rejectedCall, { reason });
+            await this._cleanup(this.activeCall, { reason });
         }
+        if (!this._isExpectedCallFlowRejection(error)) throw error;
+        this._showCallToast(String(error.message || 'Call unavailable'));
     }
 
     /**
@@ -440,20 +449,20 @@ export class CallManager {
         this.activeCall = this._normalizeCallDTO(this.activeCall, 'joining');
         this._stopRinging();
         this._hideIncomingCallOverlay();
-        const socket = this._requireOpenSocket();
-        let response;
+        let call;
         try {
-            response = await this._sendCallRequest(socket, 'respondConversationCall', {
+            const response = await this._sendCallRequest(this._requireOpenSocket(), 'respondConversationCall', {
                 callId: acceptingCallId,
                 accept: true
             });
+            call = this._normalizeCallDTO(this._validateSocketResponse(response, 'conversationCallJoined'));
         } catch (error) {
             await this._handleCallFlowRejection(error, 'conversation call accept rejected', acceptingCallId);
             return { kind: 'clear-active', callId: acceptingCallId };
         }
-        const call = this._normalizeCallDTO(
-            this._validateSocketResponse(response, 'conversationCallJoined')
-        );
+        if (this.activeCall?.callId !== acceptingCallId) {
+            return { kind: 'clear-active', callId: acceptingCallId };
+        }
         this.activeCall = this._normalizeCallDTO(call, 'joining');
         try {
             const joinedCallRoom = await this._joinCallRoom(this.activeCall.sfuRoomId, this.activeCall.title, true);
@@ -489,44 +498,31 @@ export class CallManager {
         const decliningCallId = decliningCall.callId;
         this._stopRinging();
         this._hideIncomingCallOverlay();
-        const socket = this.getSocket();
-        let transition = {
-            kind: 'clear-active',
-            callId: decliningCallId
-        };
-        if (socket?.readyState === this.webSocketOpenState) {
-            const response = await this._sendCallRequest(socket, 'respondConversationCall', {
+        try {
+            const response = await this._sendCallRequest(this._requireOpenSocket(), 'respondConversationCall', {
                 callId: decliningCallId,
                 accept: false
-            }).finally(() => {
-                if (this.activeCall?.callId === decliningCallId) return this._cleanup(decliningCall);
             });
-            transition = {
+            return {
                 kind: 'event',
                 eventName: 'conversationCallDeclined',
-                call: this._normalizeCallDTO(
-                    this._validateSocketResponse(response, 'conversationCallDeclined')
-                )
+                call: this._normalizeCallDTO(this._validateSocketResponse(response, 'conversationCallDeclined'))
             };
-        } else {
-            await this._cleanup(decliningCall);
+        } finally {
+            if (this.activeCall?.callId === decliningCallId) await this._cleanup(decliningCall);
         }
-        return transition;
     }
 
     async endCall(reason = 'conversation call leave') {
         this._callResync = null;
-        if (this._endCallPromise) {
-            return this._endCallPromise;
-        }
         if (!this.activeCall) {
             return { kind: 'clear-active', callId: null };
         }
 
         this._callRecovery = null;
-        this._endingCall = true;
         const endingCall = this.activeCall;
         const callId = endingCall.callId;
+        if (this._pendingLeaves.has(callId)) return this._pendingLeaves.get(callId);
         this._stopRinging();
         this._hideIncomingCallOverlay();
 
@@ -589,15 +585,12 @@ export class CallManager {
             }
             return transition;
         })();
-        this._endCallPromise = endCallPromise;
+        this._pendingLeaves.set(callId, endCallPromise);
 
         try {
             return await endCallPromise;
         } finally {
-            this._endingCall = false;
-            if (this._endCallPromise === endCallPromise) {
-                this._endCallPromise = null;
-            }
+            this._pendingLeaves.delete(callId);
         }
     }
 
@@ -647,7 +640,7 @@ export class CallManager {
         if (this.activeCall.status === 'ringing-out' && this.activeCall.roomType === 'direct') {
             this._stopRinging();
             this._showCallToast(`${this.activeCall.title} declined the call`);
-            await this._cleanup(null, {
+            await this._cleanup(this.activeCall, {
                 reason: 'direct conversation call declined'
             });
             return;
@@ -741,7 +734,7 @@ export class CallManager {
                 this._stopRinging();
                 this._hideIncomingCallOverlay();
                 this._showCallToast('Call connection lost');
-                await this._cleanup(null, {
+                await this._cleanup(this.activeCall, {
                     reason: 'socket reconnected during conversation call',
                     preserveResync: true
                 });
@@ -890,6 +883,7 @@ export class CallManager {
 
     _showIncomingCallOverlay(callerName, callerAvatar) {
         const { incomingCallOverlay: overlay, incomingCallName: nameEl } = this._elements;
+        this._setPendingResponse(null);
         if (nameEl) nameEl.textContent = callerName || 'Unknown';
         this._renderIncomingCallAvatar(callerName, callerAvatar);
         if (overlay) overlay.style.display = 'flex';
@@ -1046,46 +1040,32 @@ export class CallManager {
         };
     }
 
-    async _cleanup(callSnapshot = null, options = {}) {
-        if (!options.preserveResync) this._callResync = null;
-        if (!options.preserveCall) this._callRecovery = null;
-        if (this._cleanupPromise) {
-            return this._cleanupPromise;
-        }
-
-        this._cleanupPromise = (async () => {
-            const activeCall = callSnapshot || this.activeCall;
-            const activeCallId = activeCall?.callId || null;
-            const activeRoomId = activeCall?.sfuRoomId || null;
-            const joinedSession = this._joinedCallSessions.get(activeRoomId);
-            this._stopRinging();
-            try {
-                if (joinedSession) {
-                    const realtimeSession = this.getRealtimeSession();
-                    if (!realtimeSession || typeof realtimeSession.clearActiveVoiceSession !== 'function') {
-                        throw new Error(`[CallManager] RealtimeSession unavailable during cleanup for room ${activeRoomId}`);
-                    }
-                    await realtimeSession.clearActiveVoiceSession({
-                        expectedSession: joinedSession,
-                        reason: typeof options?.reason === 'string' && options.reason.trim()
-                            ? options.reason.trim()
-                            : 'conversation call cleanup'
-                    });
-                }
-            } finally {
-                if (activeRoomId && this._joinedCallSessions.get(activeRoomId) === joinedSession) {
-                    this._joinedCallSessions.delete(activeRoomId);
-                }
-                if (!options.preserveCall && (!activeCallId || this.activeCall?.callId === activeCallId)) {
-                    this.activeCall = null;
-                }
-            }
-        })();
-
+    async _cleanup(call, { reason = 'conversation call cleanup', preserveResync = false, preserveCall = false } = {}) {
+        if (!preserveResync) this._callResync = null;
+        if (!preserveCall) this._callRecovery = null;
+        this._stopRinging();
+        const { callId, sfuRoomId } = call;
         try {
-            await this._cleanupPromise;
+            if (this._pendingMediaCleanups.has(callId)) {
+                await this._pendingMediaCleanups.get(callId);
+                return;
+            }
+            const session = this._joinedCallSessions.get(sfuRoomId);
+            if (!session) return;
+            try {
+                const realtimeSession = this.getRealtimeSession();
+                if (typeof realtimeSession?.clearActiveVoiceSession !== 'function') {
+                    throw new Error(`[CallManager] RealtimeSession unavailable during cleanup for room ${sfuRoomId}`);
+                }
+                const cleanup = realtimeSession.clearActiveVoiceSession({ expectedSession: session, reason });
+                this._pendingMediaCleanups.set(callId, cleanup);
+                await cleanup;
+            } finally {
+                this._pendingMediaCleanups.delete(callId);
+                if (this._joinedCallSessions.get(sfuRoomId) === session) this._joinedCallSessions.delete(sfuRoomId);
+            }
         } finally {
-            this._cleanupPromise = null;
+            if (!preserveCall && this.activeCall?.callId === callId) this.activeCall = null;
         }
     }
 
@@ -1096,6 +1076,7 @@ export class CallManager {
         }
 
         this._destroyed = true;
+        this._setPendingResponse(null);
         this._stopRinging();
         const { acceptBtn, declineBtn } = this._elements;
         if (acceptBtn) acceptBtn.removeEventListener('click', this._handleAcceptClick);
@@ -1103,11 +1084,12 @@ export class CallManager {
 
         this._destroyPromise = (async () => {
             try {
-                if (this._endCallPromise || this.activeCall) {
-                    await this.endCall();
-                } else if (this._cleanupPromise) {
-                    await this._cleanupPromise;
-                }
+                const pending = new Map([...this._pendingMediaCleanups, ...this._pendingLeaves]);
+                if (this.activeCall) pending.set(this.activeCall.callId, this.endCall());
+                const results = await Promise.allSettled(pending.values());
+                const errors = results.filter(result => result.status === 'rejected').map(result => result.reason);
+                if (errors.length === 1) throw errors[0];
+                if (errors.length) throw new AggregateError(errors, 'Conversation call teardown failed');
             } finally {
                 this._stopRinging();
                 await Promise.all(this._ringRetirements);
