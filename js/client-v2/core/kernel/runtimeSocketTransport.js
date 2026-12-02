@@ -1,3 +1,4 @@
+import { markExpectedPrecondition } from '../../shared/preconditionErrorCodes.js';
 import { createUserByIdRecord, hasOwn, normalizeId } from '../appStore/internal.js';
 import { validateWebSocketClass } from './runtimeStatePrimitives.js';
 
@@ -15,7 +16,7 @@ function createRuntimeSocketTransport({ sessionSocketOwner, socketMessages, webS
         if (!socket || socket.readyState !== webSocketClass.OPEN) {
             const error = new Error('[ClientV2] Runtime socket transport requires an open socket');
             error.code = 'SOCKET_SEND_UNAVAILABLE';
-            throw error;
+            throw markExpectedPrecondition(error);
         }
 
         return socket;

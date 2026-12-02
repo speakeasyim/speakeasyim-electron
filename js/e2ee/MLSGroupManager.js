@@ -1,5 +1,5 @@
 import { STATES as DRAIN_STATES, EVENTS as DRAIN_EVENTS, OUTCOMES as DRAIN_OUTCOMES, createDrain, transition as transitionDrain, mayDetach, outcome as drainOutcome, planApplications, classifyFailure as classifyDrainFailure, presentation as drainPresentation } from './mlsGroup/retainedDrain.js';
-import { RETAINED_ROOM_HISTORY_PENDING_CODE, isExpectedPreconditionError, workerLossLogLevel } from '../client-v2/shared/preconditionErrorCodes.js';
+import { markExpectedPrecondition, RETAINED_ROOM_HISTORY_PENDING_CODE, isExpectedPreconditionError, workerLossLogLevel } from '../client-v2/shared/preconditionErrorCodes.js';
 import { MLS_SENDER_GENERATION_BUDGET_REACHED } from './conversationCrypto/contracts.js';
 import { createUnverifiedUserRootChangeError, isUnverifiedUserRootChangeError, isHistoricalApplicationForwardSecrecyLoss, unavailableSenderCode, isSetAsideApplicationReceipt, isTerminalRoomMlsLocalReadError } from './conversationCrypto/errors.js';
 import { rehydrateHistoryPageEvents, parseStoredAuthenticatedData } from './conversationCrypto/normalizers.js';
@@ -42,7 +42,7 @@ import {
 import {
     ROOM_HISTORY_ROOT_UNVERIFIABLE_CODE, ROOM_MLS_KEY_CHANGE_NOTICE_EVENT_KIND, ROOM_MLS_MAILBOX_TARGETS_EMPTY_CODE,
     createExternalJoinDiscardAggregateError, createLocalRoomMlsStateLostError,
-    createRoomMlsEnrollmentParkedError, createRoomMlsError, createRoomMlsContextError,
+    createRoomMlsEnrollmentParkedError, createRoomMlsError, createRoomMlsContextError, isRoomCatchUpServerRefusal,
     createRoomMlsOperationStaleError, createRoomMlsResetRequiredError,
     createRoomMlsUnauthorizedAdmissionError,
     isLocalRoomMlsStateLostError, isTrustedRootPinStaleOutcome
@@ -1579,8 +1579,9 @@ export class MLSGroupManager {
                 this._maybeSettleRoomOperationOwner(owner);
             },
             (error) => {
-                if (this.socketGateway.isOwnedConnectionCancellation(error, owner.lease.connectionLease) ||
-                    isOwnedWorkerPoolCancellation(getMlsWorkerAuthorityIdentity(owner.lease.worker), error)) {
+                const connectionCancelled = this.socketGateway.isOwnedConnectionCancellation(error, owner.lease.connectionLease);
+                if (connectionCancelled) markExpectedPrecondition(error);
+                if (connectionCancelled || isOwnedWorkerPoolCancellation(getMlsWorkerAuthorityIdentity(owner.lease.worker), error)) {
                     owner.lease.actor.recordRequestCancellation(owner.lease, error);
                 }
                 owner.rawFailures.push(error);
@@ -2901,9 +2902,10 @@ export class MLSGroupManager {
             return;
         }
         if (!lease) return;
-        const terminal = turn?.lease === lease && isRoomAuthorityTerminalRefusalCode(error?.code);
-        if (!(terminal || (!nativeStarted && isRoomAuthorityPrepareRefusalCode(error?.code)))
-            || !this.socketGateway.isOwnedRequestRejection(error, lease.connectionLease, event)) return;
+        if (!isRoomCatchUpServerRefusal(error) || !this.socketGateway.isOwnedRequestRejection(error, lease.connectionLease, event)) return;
+        markExpectedPrecondition(error);
+        const terminal = turn?.lease === lease && isRoomAuthorityTerminalRefusalCode(error.code);
+        if (!terminal && (nativeStarted || !isRoomAuthorityPrepareRefusalCode(error.code))) return;
         if (terminal) turn.terminalRefusal = error;
         const result = roomMlsStateRefused(isRoomMlsStateRefusalCode(error.code) ? error.code : 'E2EE_ROOM_AUTHORITY_RETIRED');
         lease.actor.recordRequestRefusal(lease, error, result);

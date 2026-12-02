@@ -1,3 +1,4 @@
+import { markExpectedPrecondition } from '../../client-v2/shared/preconditionErrorCodes.js';
 import { assertAuthorityTransitionResponse, assertAuthorityTransitionChanged, assertRoomAuthorityPrepareRefusal } from '../../../shared/roomAuthorityTransitionContract.mjs';
 import { canonicalAuthorityJson } from '../../../shared/authorityValueContract.mjs';
 
@@ -192,7 +193,7 @@ export class RoomAuthorityTurn {
         if (['cancelled', 'expired', 'rejected'].includes(state)) {
             const error = this.error(state === 'rejected' ? 'E2EE_AUTHORITY_TRANSITION_CONFLICT' : `E2EE_AUTHORITY_TRANSITION_${state.toUpperCase()}`);
             error.details = { reason: this.transition.reason, stage: this.transition.stage };
-            throw error;
+            throw markExpectedPrecondition(error);
         }
     }
 

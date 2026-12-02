@@ -4,14 +4,15 @@ import { RETAINED_HISTORY_UNAVAILABLE_PREFIX } from './conversationCacheRecordCo
 import { conversationCacheSetAsideError } from './conversationCrypto/conversationCacheEntries.js';
 import { ValidationRefusal } from './clientRecordContract.js';
 import { isWorkerLossError } from './E2eeMlsWorkerClient.js';
-import { isExpectedPreconditionError, isReportedWorkerLossError } from '../client-v2/shared/preconditionErrorCodes.js';
+import { isRoomCatchUpServerRefusal, isExpectedRoomCatchUpFailure } from './mlsGroup/errors.js';
+import { markExpectedPrecondition, isExpectedPreconditionError, isReportedWorkerLossError } from '../client-v2/shared/preconditionErrorCodes.js';
 import { ATTACHMENT_MLS_METADATA_VERSION_V2, assertAttachmentStreamMetadata } from './conversationCrypto/attachmentStreamCrypto.js';
 import { createStaleSessionOperationError, staleLeaseRejection } from './conversationCrypto/staleSessionLease.js';
 import { requireRoomSecurityNotice } from './mlsGroup/normalizers/notices.js';
 import { buildSenderRowData, projectSenderMessageRow, validateSenderEnvelope } from './conversationCrypto/senderRowProjection.js';
 import { ROOM_EPOCH_CHANGED_FIELDS, ROOM_LEFT_FIELDS, ROOM_LEFT_CAUSES } from './mlsGroup/roomMediaEpoch.js';
 import { buildE2eeFileDownloadPath } from '../utils/AuthenticatedAssetPath.js';
-import { ENCRYPTED_ROOM_HISTORY_PAGE_LIMIT, CONVERSATION_ACCESS_DENIED_CODE, isRoomMlsStateRefusalCode, readUndeliverableRoomEvent, ROOM_HISTORY_PAGE_EVENT_KINDS, MESSAGE_HIDE_EVENT_TYPE } from '../../shared/e2eeDeliveryContract.mjs';
+import { ENCRYPTED_ROOM_HISTORY_PAGE_LIMIT, CONVERSATION_ACCESS_DENIED_CODE, assertRoomMlsStateResult, isRoomMlsStateRefusalCode, readUndeliverableRoomEvent, ROOM_HISTORY_PAGE_EVENT_KINDS, MESSAGE_HIDE_EVENT_TYPE } from '../../shared/e2eeDeliveryContract.mjs';
 import { inspectChatDtoStructure, normalizePollMetadataDTO } from '../../shared/chatDtoContract.mjs';
 import {
     E2EE_PROTOCOL, E2EE_CIPHERSUITE, E2EE_MLS_PROTOCOL_VERSION, SOURCE, APPLICATION_EVENT_KIND,
@@ -358,7 +359,7 @@ export class ConversationCryptoManager {
             if (eventName === RESPONSE_EVENTS.eventAvailable) {
                 this._recordInboundEncryptedEvent();
                 return this._runRoomPush(envelope.data?.event?.roomId, () =>
-                    this._handleEncryptedEventAvailable(envelope.data)).catch((error) => {
+                    this._handleEncryptedEventAvailable(envelope.data, envelope.connectionGeneration)).catch((error) => {
                     return this._handleEncryptedPushFailure(eventName, error);
                 });
             }
@@ -399,9 +400,10 @@ export class ConversationCryptoManager {
         try {
             return await operation();
         } catch (error) {
-            if (error?.code === 'E2EE_STALE_SESSION_OPERATION'
-                && lease.sessionGeneration === this._sessionGeneration
-                && lease.generation !== (this._roomGenerations.get(lease.roomId) || 0)) {
+            const stale = staleLeaseRejection(error);
+            if (stale?.kind === 'superseded' && !error.cause && stale.sessionGeneration === lease.sessionGeneration
+                && (lease.sessionGeneration !== this._sessionGeneration || lease.generation !== (this._roomGenerations.get(lease.roomId) || 0))) {
+                this.logger.client.debug('[ConversationCryptoManager] Encrypted push scope retired', { roomId: lease.roomId, code: error.code });
                 return null;
             }
             throw error;
@@ -889,7 +891,9 @@ export class ConversationCryptoManager {
                 ...requestOptions
             });
         } catch (error) {
-            if (requestOptions.connectionLease !== undefined && this.socketGateway.isOwnedConnectionCancellation(error, requestOptions.connectionLease)) throw error;
+            if (requestOptions.connectionLease !== undefined && this.socketGateway.isOwnedConnectionCancellation(error, requestOptions.connectionLease)) {
+                throw markExpectedPrecondition(error);
+            }
             const roomId = data?.roomId ?? data?.groupContext?.roomId ?? data?.authenticatedData?.roomId ?? '(missing)';
             const wrapped = new Error(`[ConversationCryptoManager] ${event} failed for roomId=${String(roomId)}: ${error?.message || String(error)}`);
             wrapped.cause = error;
@@ -904,6 +908,8 @@ export class ConversationCryptoManager {
             if (error?.details !== undefined && error?.details !== null) {
                 wrapped.details = error.details;
             }
+            if (requestOptions.connectionLease && isRoomCatchUpServerRefusal(error)
+                && this.socketGateway.isOwnedRequestRejection(error, requestOptions.connectionLease, event)) markExpectedPrecondition(wrapped);
             throw wrapped;
         }
         requirePlainObject(response, 'socket response');
@@ -1839,10 +1845,24 @@ export class ConversationCryptoManager {
 
 
 
-    async _handleEncryptedEventAvailable(data) {
+    async _deferredPushCatchUp(event, options, run = request => this._mlsGroupManager().catchUpRoomConversationMls(event.roomId, request)) {
+        let result;
+        try {
+            result = await run(options);
+            if (result.outcome === 'refused') assertRoomMlsStateResult(result);
+            else if (result.outcome !== 'cancelled') return null;
+        } catch (error) {
+            if (!isExpectedRoomCatchUpFailure(error) && !(staleLeaseRejection(error) && !error.cause)) throw error;
+            result = { outcome: 'deferred', code: error.code };
+        }
+        this.logger.client.debug('[ConversationCryptoManager] Encrypted push catch-up deferred', {
+            roomId: event.roomId, eventId: event.eventId, reason: options.reason, code: result.code ?? result.outcome
+        });
+        return result;
+    }
+
+    _readEncryptedEventPush(data) {
         const event = normalizeStoredEvent(requirePlainObject(data, 'e2eeEncryptedRoomEventAvailable.data').event);
-        const sessionLease = this._captureSessionLease(event.roomId);
-        this._assertSessionLease(sessionLease, 'live event start');
         let senderMismatch = null;
         if (event.eventKind === APPLICATION_EVENT_KIND) {
             const aad = parseStoredAuthenticatedData(event.authenticatedData, 'liveEvent.authenticatedData');
@@ -1852,9 +1872,39 @@ export class ConversationCryptoManager {
                 if (!isSenderMismatchApplicationError(error)) throw error;
                 senderMismatch = error;
             }
-            if (event.recipientDeviceId !== null && event.recipientDeviceId !== sessionLease.deviceId) {
-                throw new Error('[ConversationCryptoManager] live application recipient does not own this event');
+        } else if (event.eventKind === 'mls_commit') {
+            normalizeCommitStoredAuthenticatedData(event, 'liveCommit.authenticatedData');
+        } else if (event.eventKind === ROOM_MLS_KEY_CHANGE_NOTICE_EVENT_KIND) {
+            normalizeProtocolControlAuthenticatedData(event);
+        } else {
+            throw new Error('[ConversationCryptoManager] unsupported encrypted push event kind');
+        }
+        return { event, senderMismatch };
+    }
+
+    _rejectEncryptedEventPush(error, connectionGeneration) {
+        if (connectionGeneration !== undefined) this.socketGateway.markIngressFatal(error, {
+            source: this.source, operation: 'validate-encrypted-event', eventName: RESPONSE_EVENTS.eventAvailable,
+            direction: 'push', connectionGeneration, reason: 'invalid-encrypted-event'
+        });
+        throw error;
+    }
+
+    async _handleEncryptedEventAvailable(data, connectionGeneration) {
+        let push;
+        try {
+            push = this._readEncryptedEventPush(data);
+            if (connectionGeneration !== undefined && data.serverProfileId !== push.event.serverProfileId) {
+                throw new Error('[ConversationCryptoManager] live event server profile does not match its envelope');
             }
+        } catch (error) {
+            this._rejectEncryptedEventPush(error, connectionGeneration);
+        }
+        const { event, senderMismatch } = push;
+        const sessionLease = this._captureSessionLease(event.roomId);
+        this._assertSessionLease(sessionLease, 'live event start');
+        if (event.eventKind === APPLICATION_EVENT_KIND && event.recipientDeviceId !== null && event.recipientDeviceId !== sessionLease.deviceId) {
+            this._rejectEncryptedEventPush(new Error('[ConversationCryptoManager] live application recipient does not own this event'), connectionGeneration);
         }
         if (this._attachmentUploads.isRetiredEvent(event)) {
             return null;
@@ -1877,11 +1927,9 @@ export class ConversationCryptoManager {
         const knownSequence = progress?.mlsGroupId === event.mlsGroupId ? progress.observedSequence : 0;
         if (knownSequence > 0 && (event.groupSequence > knownSequence + 1 || progress.replayAfterSequence !== null)) {
             try {
-                const replay = await this.replayDeliveredRoomEvents(event.roomId, {
-                    reason: `push-gap-recovery-${String(event.eventId)}`,
-                    publish: true
-                });
-                if (replay.outcome === 'cancelled') return replay;
+                const deferred = await this._deferredPushCatchUp(event, { reason: `push-gap-recovery-${event.eventId}`, publish: true },
+                    options => this.replayDeliveredRoomEvents(event.roomId, options));
+                if (deferred) return deferred;
             } catch (error) {
                 if (isUnverifiedUserRootChangeError(error)) {
                     await this._recordUnverifiedUserRootChange(error, {
@@ -1910,10 +1958,9 @@ export class ConversationCryptoManager {
             });
         }
         if (event.eventKind === 'mls_commit') {
-            normalizeCommitStoredAuthenticatedData(event, 'liveCommit.authenticatedData');
             try {
-                const caughtUp = await this._mlsGroupManager().catchUpRoomConversationMls(event.roomId, { reason: `live-mls-commit-${String(event.eventId)}` });
-                if (caughtUp.outcome === 'refused' || caughtUp.outcome === 'cancelled') return caughtUp;
+                const deferred = await this._deferredPushCatchUp(event, { reason: `live-mls-commit-${event.eventId}` });
+                if (deferred) return deferred;
             } catch (recoveryError) {
                 if (isUnverifiedUserRootChangeError(recoveryError)) {
                     await this._recordUnverifiedUserRootChange(recoveryError, { event, operation: 'catchUpRoomConversationMls', reason: `live-mls-commit-${String(event.eventId)}` });
@@ -1941,8 +1988,8 @@ export class ConversationCryptoManager {
         }
         if (event.eventKind === APPLICATION_EVENT_KIND && knownSequence === 0) {
             try {
-                const drained = await this._mlsGroupManager().catchUpRoomConversationMls(event.roomId, { reason: `live-first-event-drain-${String(event.eventId)}`, includeCurrentEpoch: true });
-                if (drained.outcome === 'refused' || drained.outcome === 'cancelled') return drained;
+                const deferred = await this._deferredPushCatchUp(event, { reason: `live-first-event-drain-${event.eventId}`, includeCurrentEpoch: true });
+                if (deferred) return deferred;
             } catch (recoveryError) {
                 if (isUnverifiedUserRootChangeError(recoveryError)) {
                     await this._recordUnverifiedUserRootChange(recoveryError, { event, operation: 'catchUpRoomConversationMls', reason: `live-first-event-drain-${String(event.eventId)}` });
@@ -1995,16 +2042,9 @@ export class ConversationCryptoManager {
                 });
                 return;
             }
-            // the recovery catch-up and the retry that follows it are both local
-            // MLS reads and can raise the same terminal local-state-lost error the first
-            // decrypt attempt handles above. Escaping this listener would mark socket
-            // ingress fatal and close the WebSocket, so route them through the same
-            // scoped push failure — the room still surfaces its key-change notice.
             try {
-                const recovery = await this._mlsGroupManager().catchUpRoomConversationMls(event.roomId, {
-                    reason: `live-decrypt-recovery-${String(event.eventId)}`
-                });
-                    if (recovery.outcome === 'refused') return recovery;
+                const deferred = await this._deferredPushCatchUp(event, { reason: `live-decrypt-recovery-${event.eventId}` });
+                if (deferred) return deferred;
                 this._assertSessionLease(sessionLease, 'after live decrypt recovery', error);
                 application = await this._decryptStoredEvent(event, {
                     reason: 'encrypted-room-live-event-retry',

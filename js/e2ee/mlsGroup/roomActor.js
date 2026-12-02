@@ -2,7 +2,7 @@ import { workerLossLogLevel } from '../../client-v2/shared/preconditionErrorCode
 import { isUnverifiedUserRootChangeError } from '../conversationCrypto/errors.js';
 import { ROOM_EVENT_LISTENER_FIELDS, ROOM_LEFT_CAUSES } from './roomMediaEpoch.js';
 import { isRoomCaptureCancellation, ROOM_MLS_OLD_DEVICE_REPLACEMENT_PENDING_CODE } from '../../../shared/roomAuthorityTransitionContract.mjs';
-import { ROOM_MLS_LOCAL_STATE_LOST_CODE, createLocalRoomMlsStateLostError } from './errors.js';
+import { ROOM_MLS_LOCAL_STATE_LOST_CODE, createLocalRoomMlsStateLostError, isExpectedRoomCatchUpFailure } from './errors.js';
 import { ROOM_MLS_STATE_REFUSAL_CODES, isRoomMlsStateRefusalCode, assertRoomMlsStateResult, roomMlsStateAvailable, roomMlsStateRefused } from '../../../shared/e2eeDeliveryContract.mjs';
 
 export const ROOM_ACTOR_EVENTS = Object.freeze([
@@ -958,7 +958,8 @@ export class RoomActor {
         } else if (op.lease !== null && this.effects.isOwnedConnectionCancellation(error, op.lease)) {
             this.logger.debug?.('[RoomActor] op failed', { ...fields, connectionCancelled: true });
         } else {
-            this.logger[workerLossLogLevel(error)]?.('[RoomActor] op failed', fields);
+            const level = op.kind === 'catchUp' && isExpectedRoomCatchUpFailure(error) ? 'debug' : workerLossLogLevel(error);
+            this.logger[level]?.('[RoomActor] op failed', fields);
         }
     }
 
