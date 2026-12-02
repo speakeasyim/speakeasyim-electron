@@ -93,6 +93,10 @@ export function buildUsersAdminRoutes({ requireAuthHandler = requireAuth } = {})
     };
 
     const sendUserDeleteGuardError = (reply, err) => {
+        if (err?.code === 'GLOBAL_ADMIN_ACCOUNT_FORBIDDEN') {
+            reply.code(403).send({ code: err.code, error: err.message });
+            return true;
+        }
         if (err?.code === 'USER_DELETE_SELF_FORBIDDEN') {
             reply.code(400).send({ error: err.message });
             return true;
@@ -141,6 +145,7 @@ export function buildUsersAdminRoutes({ requireAuthHandler = requireAuth } = {})
             reply.header('Cache-Control', 'no-store');
             reply.send(await issuePasswordResetLink({ actorUserId: request.user.id, userId: request.params.userId }));
         } catch (err) {
+            if (err?.code === 'GLOBAL_ADMIN_ACCOUNT_FORBIDDEN') return reply.code(403).send({ code: err.code, error: err.message });
             if (err?.code === 'USER_ADMIN_NOT_FOUND') return reply.code(404).send({ code: err.code, error: err.message });
             if (err?.code === 'USER_ADMIN_PROFILE_MISSING' || err?.code === 'ACCOUNT_DELETION_PENDING') return reply.code(409).send({ code: err.code, error: err.message });
             if (err instanceof TypeError) return reply.code(400).send({ error: err.message });
@@ -165,6 +170,7 @@ export function buildUsersAdminRoutes({ requireAuthHandler = requireAuth } = {})
             });
             reply.send({ user: updatedUser });
         } catch (err) {
+            if (err?.code === 'GLOBAL_ADMIN_ACCOUNT_FORBIDDEN') return reply.code(403).send({ code: err.code, error: err.message });
             if (err?.code === 'USER_UPDATE_EMPTY') {
                 reply.code(400).send({ code: err.code, error: err.message });
                 return;
@@ -273,7 +279,7 @@ export function buildUsersAdminRoutes({ requireAuthHandler = requireAuth } = {})
                 reply.code(409).send({ code: err.code, error: err.message });
                 return;
             }
-            if (err?.code === 'USER_APPROVE_PERMISSION_REQUIRED') {
+            if (err?.code === 'GLOBAL_ADMIN_ACCOUNT_FORBIDDEN' || err?.code === 'USER_APPROVE_PERMISSION_REQUIRED') {
                 reply.code(403).send({ code: err.code, error: err.message });
                 return;
             }
@@ -311,6 +317,7 @@ export function buildUsersAdminRoutes({ requireAuthHandler = requireAuth } = {})
             }
             reply.send({ profile: result.profile });
         } catch (err) {
+            if (err?.code === 'GLOBAL_ADMIN_ACCOUNT_FORBIDDEN') return reply.code(403).send({ code: err.code, error: err.message });
             if (err?.code === 'USER_STATUS_TRANSITION_CONFLICT' || err?.code === 'GLOBAL_ADMIN_AUTHORITY_REQUIRED') {
                 reply.code(409).send({ code: err.code, error: err.message });
                 return;
@@ -350,7 +357,7 @@ export function buildUsersAdminRoutes({ requireAuthHandler = requireAuth } = {})
                 reply.code(409).send({ code: err.code, error: err.message });
                 return;
             }
-            if (err?.code === 'USER_APPROVE_PERMISSION_REQUIRED') {
+            if (err?.code === 'GLOBAL_ADMIN_ACCOUNT_FORBIDDEN' || err?.code === 'USER_APPROVE_PERMISSION_REQUIRED') {
                 reply.code(403).send({ code: err.code, error: err.message });
                 return;
             }

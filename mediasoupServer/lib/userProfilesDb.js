@@ -4,7 +4,8 @@ import { closeUserSockets } from './mediasoup/peerManager.js';
 import { normalizeDisplayLabel, translateDisplayLabelDatabaseError } from './displayLabelInvariant.js';
 import {
   assertGlobalAdminAuthoritySurvives,
-  lockGlobalAdminInvariant
+  lockGlobalAdminInvariant,
+  requireGlobalAdminAccountAuthority
 } from './globalAdminInvariant.js';
 import { logEvent } from './auditDb.js';
 import { runAuthorityWriteTransaction } from './e2eeDelivery/transactionInfra.js';
@@ -89,7 +90,9 @@ export async function transitionUserStatus({
   let effects = null;
   const updated = await runAuthorityWriteTransaction(async (trx) => {
     const removesActiveAuthority = requiredStatus === 'ACTIVE' && newStatus !== 'ACTIVE';
-    if (removesActiveAuthority) {
+    if (actorUserId !== null && actorUserId !== undefined) {
+      await requireGlobalAdminAccountAuthority(trx, { actorUserId, userId });
+    } else if (removesActiveAuthority) {
       await lockGlobalAdminInvariant(trx);
     }
     const currentProfile = await trx
