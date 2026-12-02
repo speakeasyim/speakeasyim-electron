@@ -1448,8 +1448,10 @@ export function createConversationRenderer(options = {}) {
             }
             scrollPinObserver = new resizeObserverClass(() => {
                 applyScrollPin(getRefs());
+                options.onViewportChanged?.();
             });
             scrollPinObserver.observe(list);
+            scrollPinObserver.observe(container);
             scrollPinObservedList = list;
         }
     }
@@ -2058,6 +2060,7 @@ export function createConversationRenderer(options = {}) {
         lastRenderInputs = inputs;
         lastRendered = { list: refs.messagesList, roomId, messages: completeMessages, elements: completeElements, committedRows, committedPrefixLength: merged.committedPrefixLength, query: filterResult.query, firstUnreadMessageId, lastMessageId: normalizeId(completeMessages.at(-1)?.id) };
         dispatchRenderingState(roomId, filterResult, messageListLength(messages), emptyFallbackVisible);
+        options.onViewportChanged?.();
     }
 
     function renderSafely(state) {

@@ -499,9 +499,15 @@ export function applyAcceptedChatEvent(state, payload = {}) {
                 shouldBumpMessages = false;
                 break;
             }
+            const previousConversation = conversations?.byId?.[roomId] || {};
+            const responseLastReadId = normalizeId(dto.lastReadMessageId);
+            if (isGreaterMessageId(previousConversation.lastReadMessageId, responseLastReadId)) {
+                shouldBumpMessages = false;
+                break;
+            }
             const unreadCount = normalizeUnreadCount(dto.unreadCount);
             conversations = ensureConversation(conversations, roomId, {
-                lastReadMessageId: normalizeId(dto.lastReadMessageId),
+                lastReadMessageId: responseLastReadId,
                 lastReadAt: dto.readAt || null,
                 unreadCount,
                 lastEvent: eventSummary

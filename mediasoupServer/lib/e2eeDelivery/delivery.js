@@ -1283,6 +1283,7 @@ export async function markEncryptedRoomEventsRead({ userId, data }) {
       .where('event.event_kind', 'in', Array.from(USER_VISIBLE_APPLICATION_EVENT_KINDS))
       .where('event.visible_event_type', 'in', READABLE_APPLICATION_EVENT_TYPES)
       .whereRef('event.epoch', '>=', 'member.added_epoch')
+      .where('delivery.read_at', 'is', null)
       .where('event.group_sequence', '<=', maxSequence);
     readEventsQuery = filterCurrentDeliveryGeneration(readEventsQuery, access);
     const readEvents = await readEventsQuery.execute();
