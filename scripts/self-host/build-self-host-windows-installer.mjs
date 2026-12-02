@@ -13,6 +13,10 @@ import {
   validateStagedPayloadLayout,
   verifyStagedWindowsServiceWrapper
 } from '../../mediasoupServer/lib/selfHosted/packagedPayload.js';
+import {
+  DEFAULT_WINDOWS_ACME_RELATIVE_PATH,
+  verifyWindowsAcmeExecutableDigest
+} from '../../mediasoupServer/lib/selfHosted/windowsAcmeClient.js';
 import { normalizePackagedPlatform } from '../../mediasoupServer/lib/selfHosted/bundledNodeRuntime.js';
 import {
   DEFAULT_INSTALLER_BASENAME,
@@ -337,6 +341,8 @@ export function loadExistingStagedPayload(options = {}) {
   if (!fs.existsSync(appRoot)) {
     throw new Error(`Staged payload app root does not exist: ${appRoot}`);
   }
+
+  verifyWindowsAcmeExecutableDigest(path.join(appRoot, DEFAULT_WINDOWS_ACME_RELATIVE_PATH));
 
   if (!manifest) {
     throw new Error(`Existing staged payload manifest does not exist: ${manifestPath}`);

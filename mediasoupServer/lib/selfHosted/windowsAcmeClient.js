@@ -239,40 +239,108 @@ function ensureExists(filePath, description) {
   }
 }
 
-export function verifyWindowsAcmeExecutableDigest(executablePath) {
-  const digest = createHash('sha256').update(fs.readFileSync(executablePath)).digest('hex');
-  if (digest !== DEFAULT_WIN_ACME_EXECUTABLE_SHA256) {
-    throw new Error(
-      `win-acme executable SHA-256 mismatch: expected ${DEFAULT_WIN_ACME_EXECUTABLE_SHA256}, received ${digest}: ${executablePath}`
-    );
+export class WindowsAcmeDigestError extends Error {
+  constructor(sourcePath, actualSha256) {
+    const expectedSha256 = DEFAULT_WIN_ACME_EXECUTABLE_SHA256;
+    super(`win-acme executable SHA-256 mismatch: expected ${expectedSha256}, received ${actualSha256}: ${sourcePath}`);
+    this.name = 'WindowsAcmeDigestError';
+    this.code = 'WIN_ACME_DIGEST_MISMATCH';
+    this.details = { sourcePath, expectedSha256, actualSha256 };
   }
-  return digest;
+}
+
+function requireRegularExecutable(executablePath, stats) {
+  if (!stats.isFile()) {
+    throw new Error(`win-acme executable must be a non-symlink regular file: ${executablePath}`);
+  }
+}
+
+function readVerifiedWindowsAcmeExecutable(executablePath) {
+  requireRegularExecutable(executablePath, fs.lstatSync(executablePath));
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  let fd;
+  try {
+    fd = fs.openSync(executablePath, O_RDONLY | (O_NOFOLLOW || 0) | (O_NONBLOCK || 0));
+  } catch (error) {
+    if (error.code === 'ELOOP') {
+      requireRegularExecutable(executablePath, fs.lstatSync(executablePath));
+    }
+    throw error;
+  }
+  try {
+    const opened = fs.fstatSync(fd, { bigint: true });
+    requireRegularExecutable(executablePath, opened);
+    if (!O_NOFOLLOW) {
+      const entry = fs.lstatSync(executablePath, { bigint: true });
+      requireRegularExecutable(executablePath, entry);
+      if (opened.dev !== entry.dev || opened.ino !== entry.ino) {
+        throw new Error(`win-acme executable changed while opening: ${executablePath}`);
+      }
+    }
+    const bytes = fs.readFileSync(fd);
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    if (digest !== DEFAULT_WIN_ACME_EXECUTABLE_SHA256) {
+      throw new WindowsAcmeDigestError(executablePath, digest);
+    }
+    return { bytes, digest };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+export function verifyWindowsAcmeExecutableDigest(executablePath) {
+  return readVerifiedWindowsAcmeExecutable(executablePath).digest;
+}
+
+function stageVerifiedWindowsAcmeBundle(sourceRoot, executablePath, targetRoot) {
+  const { bytes } = readVerifiedWindowsAcmeExecutable(executablePath);
+  const stagedExecutable = path.join(targetRoot, DEFAULT_WIN_ACME_EXECUTABLE_NAME);
+  const sourceNames = fs.readdirSync(sourceRoot);
+  const inPlace = path.relative(sourceRoot, targetRoot) === '';
+  if (!inPlace) {
+    const source = fs.realpathSync(sourceRoot);
+    const target = fs.existsSync(targetRoot) ? fs.realpathSync(targetRoot) : path.resolve(targetRoot);
+    const overlaps = [path.relative(source, target), path.relative(target, source)]
+      .some(relative => !path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..');
+    if (overlaps) {
+      throw new Error(`win-acme source and destination directories overlap: ${sourceRoot}, ${targetRoot}`);
+    }
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+    fs.mkdirSync(targetRoot, { recursive: true });
+  }
+  for (const name of sourceNames) {
+    if (name.toLowerCase() === DEFAULT_WIN_ACME_EXECUTABLE_NAME) {
+      if (inPlace) fs.unlinkSync(path.join(targetRoot, name));
+    } else if (!inPlace) {
+      fs.cpSync(path.join(sourceRoot, name), path.join(targetRoot, name), { recursive: true });
+    }
+  }
+  fs.writeFileSync(stagedExecutable, bytes, { flag: 'wx' });
+  verifyWindowsAcmeExecutableDigest(stagedExecutable);
+  return stagedExecutable;
+}
+
+export function stageWindowsAcmeBundle(bundle, appRoot) {
+  stageVerifiedWindowsAcmeBundle(bundle.sourceRoot, bundle.executablePath, path.join(appRoot, DEFAULT_WIN_ACME_RELATIVE_PATH));
 }
 
 function normalizeExplicitSourcePath(explicitSourcePath) {
   const resolvedPath = path.resolve(String(explicitSourcePath));
-  if (!fs.existsSync(resolvedPath)) {
+  const stats = fs.lstatSync(resolvedPath, { throwIfNoEntry: false });
+  if (!stats) {
     throw new Error(`Configured win-acme path does not exist: ${resolvedPath}`);
   }
 
-  const stats = fs.statSync(resolvedPath);
-  if (stats.isDirectory()) {
-    const executablePath = path.join(resolvedPath, DEFAULT_WIN_ACME_EXECUTABLE_NAME);
-    ensureExists(executablePath, 'win-acme executable');
-    return {
-      sourceRoot: resolvedPath,
-      executablePath
-    };
+  if (path.basename(resolvedPath).toLowerCase() === DEFAULT_WIN_ACME_EXECUTABLE_NAME) {
+    requireRegularExecutable(resolvedPath, stats);
+    return { sourceRoot: path.dirname(resolvedPath), executablePath: resolvedPath };
   }
-
-  if (path.basename(resolvedPath).toLowerCase() !== DEFAULT_WIN_ACME_EXECUTABLE_NAME) {
-    throw new Error(`Configured win-acme file must be ${DEFAULT_WIN_ACME_EXECUTABLE_NAME}: ${resolvedPath}`);
+  if (!stats.isDirectory()) {
+    throw new Error(`Configured win-acme path must be a directory or a regular file named ${DEFAULT_WIN_ACME_EXECUTABLE_NAME}: ${resolvedPath}`);
   }
-
-  return {
-    sourceRoot: path.dirname(resolvedPath),
-    executablePath: resolvedPath
-  };
+  const executablePath = path.join(resolvedPath, DEFAULT_WIN_ACME_EXECUTABLE_NAME);
+  requireRegularExecutable(executablePath, fs.lstatSync(executablePath));
+  return { sourceRoot: resolvedPath, executablePath };
 }
 
 export function resolveBundledWindowsAcmeExecutable(appRoot, existsSync = fs.existsSync) {
@@ -285,9 +353,11 @@ export function resolveBundledWindowsAcmeExecutable(appRoot, existsSync = fs.exi
 }
 
 export function ensureWindowsAcmeBundle(options = {}) {
-  const explicitSourcePath = options.clientPath || options.env?.SELFHOST_WINDOWS_ACME_PATH;
+  const env = options.env ?? process.env;
+  const explicitSourcePath = options.clientPath || env.SELFHOST_WINDOWS_ACME_PATH;
   if (explicitSourcePath) {
     const explicit = normalizeExplicitSourcePath(explicitSourcePath);
+    verifyWindowsAcmeExecutableDigest(explicit.executablePath);
     return {
       sourceRoot: explicit.sourceRoot,
       executablePath: explicit.executablePath,
@@ -658,16 +728,7 @@ export function prepareWindowsAcmeRuntimeBundle(options = {}) {
   const templateRoot = normalizePath(options.templateRoot, 'templateRoot');
   const runtimeRoot = normalizePath(options.runtimeRoot, 'runtimeRoot');
   const templateExecutablePath = path.join(templateRoot, DEFAULT_WIN_ACME_EXECUTABLE_NAME);
-  ensureExists(templateExecutablePath, 'bundled win-acme executable');
-
-  fs.rmSync(runtimeRoot, { recursive: true, force: true });
-  fs.mkdirSync(path.dirname(runtimeRoot), { recursive: true });
-  fs.cpSync(templateRoot, runtimeRoot, {
-    recursive: true,
-    force: true
-  });
-  const runtimeExecutablePath = path.join(runtimeRoot, DEFAULT_WIN_ACME_EXECUTABLE_NAME);
-  verifyWindowsAcmeExecutableDigest(runtimeExecutablePath);
+  const runtimeExecutablePath = stageVerifiedWindowsAcmeBundle(templateRoot, templateExecutablePath, runtimeRoot);
 
   const settingsPath = path.resolve(options.settingsPath || path.join(runtimeRoot, DEFAULT_WIN_ACME_SETTINGS_NAME));
   const settingsResult = writeWindowsAcmeSettingsFile(settingsPath, {
