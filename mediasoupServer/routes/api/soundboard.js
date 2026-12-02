@@ -2,6 +2,7 @@ import { UPLOAD_DESTINATIONS } from '../../lib/uploads/uploadStorageAdmission.js
 import { stageMultipartUpload, sendUploadRefusal } from '../../lib/uploads/multipartUpload.js';
 import { httpIdValidation } from './shared/httpValidation.js';
 import { parseSequenceIdText, parseUuidId } from '../../../shared/idFamilyContract.mjs';
+import { SOUNDBOARD_UPLOAD_DISABLED } from '../../../shared/soundboardContract.mjs';
 // Soundboard routes: audio download and multipart upload with room-scoped
 // access checks and realtime broadcast to room peers. Registered by the
 // parent apiRoutes plugin with no prefix (inherits /api).
@@ -117,6 +118,9 @@ export function buildSoundboardRoutes({ requireAuthHandler = requireAuth, loadUs
         }
         const soundboardDb = await loadSoundboardDb();
         const settings = await soundboardDb.getSoundboardSettings(roomId) || DEFAULT_SOUNDBOARD_SETTINGS;
+        if (!settings.enabled) {
+            return reply.code(403).send(SOUNDBOARD_UPLOAD_DISABLED);
+        }
         const maxFileSize = settings.maxFileSizeBytes;
         const maxDuration = settings.maxDurationMs;
         const allowedFormats = new Set(settings.allowedFormats.split(','));
@@ -200,6 +204,9 @@ export function buildSoundboardRoutes({ requireAuthHandler = requireAuth, loadUs
                     return reply.code(403).send({ error: 'Forbidden' });
                 }
                 throw error;
+            }
+            if (admission.rejection === 'disabled') {
+                return reply.code(403).send(SOUNDBOARD_UPLOAD_DISABLED);
             }
             if (admission.rejection === 'file_size') {
                 return reply.code(413).send({ error: `File too large: ${audioData.length} bytes` });
