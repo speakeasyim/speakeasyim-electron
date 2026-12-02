@@ -7,9 +7,11 @@ import {
 
     RECOVERY_HISTORY_SKIP_COPY,
     RECOVERY_STATE_CHANGED_EVENT,
+    RECOVERY_REGISTRATION_MISMATCH_CODE,
     E2EE_STALE_RECOVERY_OPERATION_CODE,
     createOpaqueCredentialIdentifier,
     normalizeRecoveryPhraseForComparison,
+    recoveryBackupMismatch,
     requireFunction,
     requirePlainObject,
     requireSafeInteger,
@@ -474,7 +476,7 @@ export class RecoverySecurityPanel {
         }
         const pendingBackupText = pendingBackupPromptText(attempt);
         if (pendingBackupText !== null) {
-            status.textContent = pendingBackupText;
+            if (!this._restoreFailure) status.textContent = pendingBackupText;
             toolbar.appendChild(this._createActionButton('finish-backup', 'Finish backup'));
         }
         const coverage = document.createElement('p');
@@ -1197,7 +1199,8 @@ export class RecoverySecurityPanel {
         }
         const refusal = outcome.refusal;
         if (outcome.disposition === 'retry' || refusal) {
-            const shown = outcome.reason === 'rate-limited' ? this._restoreFailureError(outcome.result) : null;
+            const shown = outcome.reason === 'rate-limited' || outcome.result?.code === RECOVERY_REGISTRATION_MISMATCH_CODE
+                ? this._restoreFailureError(outcome.result) : null;
             this._restoreFailure = this._lastError = shown ? { code: shown.code, message: shown.message } : refusal ?? { message: 'Encrypted chat restore stopped. Try again.' };
             return true;
         }
@@ -1259,9 +1262,8 @@ export class RecoverySecurityPanel {
         if (!record) {
             throw new Error('[RecoveryBackupManager] restore record is not available');
         }
-        if (!metadata.latestBackup || metadata.latestBackup.recordId !== recordId) {
-            throw new Error('[RecoveryBackupManager] restore requires the latest backup for the selected record');
-        }
+        const latestBackup = metadata.latestBackup;
+        if (latestBackup?.recordId !== recordId) throw recoveryBackupMismatch();
         const key = this._readRecoveryKeyInput();
         if (key === null) return;
         const recoverySecret = key.recoverySecret;
@@ -1327,7 +1329,7 @@ export class RecoverySecurityPanel {
             if (!mayContinue()) return;
             if (this._showRecoveryLoginStopped(loginFinish)) return loginFinish;
             const fetched = await manager.fetchRecoveryBackup({
-                recordId,
+                record, latestBackup,
                 recoveryLoginToken: loginFinish.recoveryLoginToken
             });
             if (!mayContinue()) return;
@@ -1336,7 +1338,7 @@ export class RecoverySecurityPanel {
             if (this._restoreSetupStopped(readiness)) return readiness.result;
             const worker = this._recoveryWorkerClient();
             const decrypted = await worker.decryptRecoveryBackup({
-                serverProfileId: fetched.backup.serverProfileId,
+                serverProfileId: scope.serverProfileId,
                 userId: scope.userId,
                 backupMetadata: fetched.backup,
                 backupCiphertext: fetched.backupCiphertext,
@@ -1358,7 +1360,7 @@ export class RecoverySecurityPanel {
             const outcome = await this._getDeviceIdentityManager().runOwnedSetupAction('restore', turn => manager.restoreReplacementDevice({
                 turn,
                 recordId,
-                recoveryGeneration: fetched.backup.recoveryGeneration,
+                recoveryGeneration: latestBackup.recoveryGeneration,
                 recoveryLoginToken: loginFinish.recoveryLoginToken,
                 deviceLabel,
                 identityKeyMode,
