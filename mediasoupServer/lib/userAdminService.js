@@ -2,12 +2,13 @@ import { encodeAuthDate } from './serverDateTime.js';
 import { findPendingInviteSignupClaimInTransaction, finalizeInviteSignupClaimInTransaction, InviteRedemptionError } from './inviteDb.js';
 import { issueAdminPasswordResetLink, retirePasswordResetLinks } from './credentialChallengeRetirement.js';
 import { getCanonicalServerOrigin } from './serverOrigin.js';
-import { db, isPostgres, normalizeSqliteWriteRecord } from './kyselyDb.js';
+import { isPostgres, normalizeSqliteWriteRecord } from './kyselyDb.js';
 import { normalizeDisplayLabel, translateDisplayLabelDatabaseError } from './displayLabelInvariant.js';
 import { logEvent } from './auditDb.js';
 import { getUserById, insertGlobalRoleRowInTransaction } from './usersDb.js';
 import { clearUserPermissionCache } from './rbac.js';
-import { runAuthorityWriteTransaction } from './e2eeDelivery/transactionInfra.js';
+import { lockForUpdate, runAuthorityWriteTransaction } from './e2eeDelivery/transactionInfra.js';
+import { lockGlobalAdminInvariant, requireGlobalAdminAccountAuthority } from './globalAdminInvariant.js';
 import { prepareRoomAccessMutationInTransaction, finishRoomAccessMutationInTransaction } from './roomAccessMutationService.js';
 import { requireAccountApprovalAuthorityInTransaction } from './userProfilesDb.js';
 
@@ -45,14 +46,20 @@ function normalizeUpdateInput(input) {
   return values;
 }
 
+async function readAccountForAdminWrite(trx, { actorUserId, userId }) {
+  await lockGlobalAdminInvariant(trx);
+  const user = await lockForUpdate(trx.selectFrom('user').select(['email', 'name', 'emailVerified']).where('id', '=', userId)).executeTakeFirst();
+  if (!user) throw codedError('USER_ADMIN_NOT_FOUND', 'User not found');
+  await requireGlobalAdminAccountAuthority(trx, { actorUserId, userId });
+  const profile = await lockForUpdate(trx.selectFrom('user_profiles').select(['status', 'display_name']).where('user_id', '=', userId)).executeTakeFirst();
+  if (!profile) throw codedError('USER_ADMIN_PROFILE_MISSING', 'User profile missing');
+  if (profile.status === 'PENDING_DELETION') throw codedError('ACCOUNT_DELETION_PENDING', 'Account deletion is pending');
+  return { email: user.email, name: user.name, emailVerified: Boolean(user.emailVerified), displayName: profile.display_name };
+}
+
 export async function issuePasswordResetLink({ actorUserId, userId }) {
   return runAuthorityWriteTransaction(async (trx) => {
-    let userQuery = trx.selectFrom('user').select('id').where('id', '=', userId);
-    if (isPostgres()) userQuery = userQuery.forUpdate();
-    if (!await userQuery.executeTakeFirst()) throw codedError('USER_ADMIN_NOT_FOUND', 'User not found');
-    const profile = await trx.selectFrom('user_profiles').select('status').where('user_id', '=', userId).executeTakeFirst();
-    if (!profile) throw codedError('USER_ADMIN_PROFILE_MISSING', 'User profile missing');
-    if (profile.status === 'PENDING_DELETION') throw codedError('ACCOUNT_DELETION_PENDING', 'Account deletion is pending');
+    await readAccountForAdminWrite(trx, { actorUserId, userId });
     const { token, expiresAt } = await issueAdminPasswordResetLink(trx, { userId, now: new Date() });
     await logEvent({ actorId: actorUserId, action: 'USER_PASSWORD_RESET_LINK_ISSUED', targetType: 'user', targetId: userId, data: { expiresAt }, queryDb: trx });
     return { url: new URL(`/auth/reset-password?token=${encodeURIComponent(token)}`, getCanonicalServerOrigin()).toString(), expiresAt: expiresAt.toISOString() };
@@ -62,25 +69,8 @@ export async function issuePasswordResetLink({ actorUserId, userId }) {
 export async function updateUserAccountAndProfile({ actorUserId, userId, ...input }) {
   const values = normalizeUpdateInput(input);
   try {
-    return await db().transaction().execute(async (trx) => {
-      let userQuery = trx.selectFrom('user').select(['id', 'email', 'name', 'emailVerified']).where('id', '=', userId);
-      let profileQuery = trx.selectFrom('user_profiles').select(['user_id', 'status', 'display_name']).where('user_id', '=', userId);
-      if (isPostgres()) {
-        userQuery = userQuery.forUpdate();
-        profileQuery = profileQuery.forUpdate();
-      }
-      const storedUser = await userQuery.executeTakeFirst();
-      if (!storedUser) {
-        throw codedError('USER_ADMIN_NOT_FOUND', 'User not found');
-      }
-      const profile = await profileQuery.executeTakeFirst();
-      if (!profile) {
-        throw codedError('USER_ADMIN_PROFILE_MISSING', 'User profile missing');
-      }
-      if (profile.status === 'PENDING_DELETION') {
-        throw codedError('ACCOUNT_DELETION_PENDING', 'Account deletion is pending');
-      }
-      const stored = { email: storedUser.email, name: storedUser.name, emailVerified: Boolean(storedUser.emailVerified), displayName: profile.display_name };
+    return await runAuthorityWriteTransaction(async (trx) => {
+      const stored = await readAccountForAdminWrite(trx, { actorUserId, userId });
       const next = { ...stored, ...values };
       const updatedFields = Object.keys(values).filter((key) => values[key] !== stored[key]);
       if (updatedFields.length === 0) return getUserById(userId, trx);
@@ -115,6 +105,7 @@ export async function createMissingUserProfile({ actorUserId, userId, displayNam
   let effects = null;
   try {
     const user = await runAuthorityWriteTransaction(async (trx) => {
+      await requireGlobalAdminAccountAuthority(trx, { actorUserId, userId });
       let userQuery = trx.selectFrom('user').select('id').where('id', '=', userId);
       if (isPostgres()) {
         userQuery = userQuery.forUpdate();
