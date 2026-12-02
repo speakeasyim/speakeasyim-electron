@@ -937,11 +937,20 @@ export function registerKernelCommands({
 
     rawCommands.declineConversationCall = async (options = {}) => {
         rejectRoomCommandAliases(options, 'declineConversationCall');
-        const transition = await realtimeMediaService.declineConversationCall(options);
-        return realtimeMediaEventOwner.applyConversationCallTransition(
-            'client-v2-media-command:declineConversationCall',
-            transition
-        );
+        const callId = store.getState().conversationCalls.activeCall?.callId ?? null;
+        try {
+            const transition = await realtimeMediaService.declineConversationCall(options);
+            return realtimeMediaEventOwner.applyConversationCallTransition(
+                'client-v2-media-command:declineConversationCall',
+                transition
+            );
+        } catch (error) {
+            realtimeMediaEventOwner.applyConversationCallTransition(
+                'client-v2-media-command:declineConversationCall:failed',
+                { kind: 'clear-active', callId }
+            );
+            throw error;
+        }
     };
 
     rawCommands.joinConversationCall = async (options = {}) => {
