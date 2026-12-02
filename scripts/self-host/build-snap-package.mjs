@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { packageUpdateProfile, writePackageUpdateProfile } from './package-update-profile.mjs';
 import childProcess from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -250,7 +251,9 @@ async function main() {
 
   const sourcePayloadRoot = path.join(packageRoot, SELF_HOST_CONTRACT.installRoot.slice(1));
   const snapPayloadRoot = path.join(projectRoot, 'payload');
-  await copyTreeNative(sourcePayloadRoot, path.join(snapPayloadRoot, 'opt', PACKAGE_NAME));
+  const snapInstallRoot = path.join(snapPayloadRoot, 'opt', PACKAGE_NAME);
+  await copyTreeNative(sourcePayloadRoot, snapInstallRoot);
+  writePackageUpdateProfile(path.join(snapInstallRoot, 'app'), packageUpdateProfile('linux-snap', packageVersion));
   await copyFileInto(
     path.join(REPO_ROOT, 'installer', 'self-host', 'snap', 'speakeasy-self-host-setup.sh'),
     path.join(snapPayloadRoot, 'bin', 'speakeasy-self-host-setup')
@@ -310,7 +313,7 @@ async function main() {
     const finalSnapPath = path.join(outDir, path.basename(builtSnap));
     await fs.copyFile(builtSnap, finalSnapPath);
     snapArtifact = {
-      kind: 'snap',
+      kind: 'linux-snap',
       path: finalSnapPath,
       fileName: path.basename(finalSnapPath),
       bytes: (await fs.stat(finalSnapPath)).size,

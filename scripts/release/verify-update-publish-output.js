@@ -106,6 +106,8 @@ function verifyWindowsAuthenticode(installerPath, expectedPublisherNames, option
   }
   const quotedPath = nativeInstallerPath.replace(/'/g, "''");
   const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "$env:PSModulePath = $PSHOME + '\\Modules'",
     `$signature = Get-AuthenticodeSignature -LiteralPath '${quotedPath}'`,
     '$result = [PSCustomObject]@{ Status = [string]$signature.Status; Subject = [string]$signature.SignerCertificate.Subject }',
     '$result | ConvertTo-Json -Compress'

@@ -86,6 +86,9 @@ async function writeComposeFile({ image, composeFile, paths }) {
     pull_policy: never
     network_mode: host
     restart: unless-stopped
+    environment:
+      SPEAKEASY_HOME: ${quoteYaml(paths.dataRoot)}
+      SELFHOST_ENV_FILE: ${quoteYaml(paths.envPath)}
     user: "1000:1000"
     env_file:
       - ${quoteYaml(paths.envPath)}

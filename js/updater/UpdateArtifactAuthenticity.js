@@ -234,6 +234,16 @@ function advanceReleaseKey(initial, links, recoveryKey) {
     return state;
 }
 
+function validateUpdateTrustDocument(document) {
+  if (!document || JSON.stringify(Object.keys(document)) !== JSON.stringify(['schemaVersion', 'recoveryKey', 'genesisKey', 'links', 'feedHosts']) ||
+      document.schemaVersion !== 2) throw new Error('Invalid update trust document');
+  const recoveryKey = validateRecoveryKey(document.recoveryKey);
+  const genesis = validateRecoveryKey(document.genesisKey);
+  const genesisKey = { epoch: 0, sequence: 0, ...genesis };
+  const releaseKey = advanceReleaseKey(genesisKey, document.links, recoveryKey);
+  return Object.freeze({ releaseKey, recoveryKey, genesisKey, links: document.links, feedHosts: validateFeedHosts(document.feedHosts) });
+}
+
 function damagedReleaseKeyPin(reason, row, packagedKey) {
     return Object.freeze({ status: 'damaged', reason, row, startKey: packagedKey });
 }
@@ -682,6 +692,7 @@ function createUpdateArtifactAuthenticator(options) {
 }
 
 module.exports = {
+    validateUpdateTrustDocument,
     FEED_HOST_PIN_PREFERENCE_KEY,
     FEED_HOST_PIN_DAMAGE_REASONS,
     classifyFeedHostPin,

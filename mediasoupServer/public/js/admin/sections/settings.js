@@ -1,5 +1,6 @@
 // Settings section: feature flags, runtime config, social login, custom
 // emoji, server icon, bitrate cap, env classification.
+import { loadServerUpdates } from './serverUpdates.js';
 import { state, applyAdminPanelRefreshState } from '../core/state.js';
 import { buildAdminAuthHeaders, parseAdminErrorResponse, resolveFirstText } from '../core/api.js';
 import {
@@ -1463,7 +1464,9 @@ function renderSettingsContent(features, runtimeConfigData = {}, workflowFocus =
         tabContents.get(tabId).push(buildRuntimeGroupCard(cards));
     });
 
-    tabContents.get('server').push(runtimeConfigOverviewCard, envClassificationCard);
+    const updates = createDomElement('div');
+    tabContents.get('server').push(updates, runtimeConfigOverviewCard, envClassificationCard);
+    void loadServerUpdates(updates);
 
     // Pick the active tab: explicit workflow focus wins, then the saved choice.
     const workflowTab = focusedWorkflowId ? WORKFLOW_TAB_MAP[focusedWorkflowId] : null;

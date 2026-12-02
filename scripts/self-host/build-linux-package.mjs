@@ -1,6 +1,7 @@
 #!/usr/bin/env node
+import { packageUpdateProfile, writePackageUpdateProfile } from './package-update-profile.mjs';
 import childProcess from 'node:child_process';
-import crypto from 'node:crypto';
+import { measureFile } from '../../shared/selfHostArtifactIntegrity.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import { createRequire } from 'node:module';
@@ -117,19 +118,14 @@ async function chmodDirectories(root, mode) {
   }
 }
 
-async function sha256File(filePath) {
-  const buffer = await fs.readFile(filePath);
-  return crypto.createHash('sha256').update(buffer).digest('hex');
-}
-
 async function describeArtifact(filePath, kind) {
-  const stat = await fs.stat(filePath);
+  const { bytes, sha256 } = await measureFile(filePath);
   return {
     kind,
     path: filePath,
     fileName: path.basename(filePath),
-    bytes: stat.size,
-    sha256: await sha256File(filePath)
+    bytes,
+    sha256
   };
 }
 
@@ -382,10 +378,10 @@ async function main() {
   const packageRoot = path.join(workDir, `${PACKAGE_NAME}-package`);
   const tarStageRoot = path.join(workDir, `${PACKAGE_NAME}-tar-root`);
   const dockerStageRoot = path.join(workDir, `${PACKAGE_NAME}-docker-root`);
-  const debPath = path.join(outDir, artifactNames.deb);
-  const tarPath = path.join(outDir, artifactNames.tarball);
+  const debPath = path.join(outDir, artifactNames['linux-deb']);
+  const tarPath = path.join(outDir, artifactNames['linux-tarball']);
   const dockerImage = parsed.values.get('docker-image') ?? `${PACKAGE_NAME}:${packageVersion}`;
-  const dockerImageTarPath = path.join(outDir, artifactNames['docker-image-tar']);
+  const dockerImageTarPath = path.join(outDir, artifactNames['docker-image']);
   const dockerBundlePath = path.join(outDir, artifactNames['docker-bundle']);
   const skipDocker = parsed.flags.has('skip-docker');
   const reportDir = path.resolve(parsed.values.get('report-dir') ?? path.join(
@@ -406,6 +402,7 @@ async function main() {
   const appRoot = path.join(packageRoot, SELF_HOST_CONTRACT.installRoot.slice(1), 'app');
   const stagedServerRoot = path.join(appRoot, 'mediasoupServer');
   await stageSelfHostLinuxAppTree(appRoot);
+  writePackageUpdateProfile(appRoot, packageUpdateProfile('linux-deb', packageVersion));
   await copyFileInto(
     path.join(REPO_ROOT, 'installer', 'self-host', 'linux', 'install.sh'),
     path.join(packageRoot, SELF_HOST_CONTRACT.installRoot.slice(1), 'install.sh')
@@ -427,7 +424,7 @@ async function main() {
   }
 
   await fs.writeFile(path.join(packageRoot, 'DEBIAN', 'control'), `Package: speakeasy-self-host
-Version: ${packageVersion}
+Version: 1:${packageVersion.replace('-', '~')}
 Section: net
 Priority: optional
 Architecture: amd64
@@ -447,6 +444,7 @@ Description: Speakeasy self-host server runtime
   await ensureDir(outDir);
   const tarPayloadRoot = path.join(tarStageRoot, PACKAGE_NAME);
   await stageSelfHostTarPayload(path.join(packageRoot, SELF_HOST_CONTRACT.installRoot.slice(1)), tarPayloadRoot);
+  writePackageUpdateProfile(path.join(tarPayloadRoot, 'app'), packageUpdateProfile('linux-tarball', packageVersion));
   const tarResult = runCapture('tar', ['-C', tarStageRoot, '-czf', tarPath, PACKAGE_NAME]);
   buildCommands.push(tarResult);
   if (tarResult.exitCode !== 0 && !dryRun) {
@@ -474,6 +472,7 @@ Description: Speakeasy self-host server runtime
   if (!dryRun && !skipDocker) {
     dockerBuildResult = runCapture('docker', [
       'build',
+      '--build-arg', `PACKAGE_UPDATE_PROFILE=${JSON.stringify(packageUpdateProfile('docker-image', packageVersion))}`,
       '-f',
       path.join('mediasoupServer', 'Dockerfile'),
       '-t',
@@ -495,13 +494,16 @@ Description: Speakeasy self-host server runtime
       throw new Error(`BLOCKER: docker image inspect failed. ${dockerInspectResult.stderr || dockerInspectResult.stdout}`);
     }
 
-    dockerSaveResult = runCapture('docker', ['save', '-o', dockerImageTarPath, dockerImage], {
+    const releaseTag = `${PACKAGE_NAME}:${packageVersion}`;
+    if (dockerImage !== releaseTag) run('docker', ['tag', dockerImage, releaseTag]);
+    dockerSaveResult = runCapture('docker', ['save', '-o', dockerImageTarPath.slice(0, -3), releaseTag], {
       maxBuffer: 1024 * 1024 * 64
     });
     buildCommands.push(dockerSaveResult);
     if (dockerSaveResult.exitCode !== 0) {
       throw new Error(`BLOCKER: docker image save failed. ${dockerSaveResult.stderr || dockerSaveResult.stdout}`);
     }
+    run('gzip', ['-f', dockerImageTarPath.slice(0, -3)]);
     await fs.chmod(dockerImageTarPath, 0o644);
 
     const dockerBundleRoot = path.join(dockerStageRoot, PACKAGE_NAME);
@@ -511,13 +513,16 @@ Description: Speakeasy self-host server runtime
       path.join(dockerBundleRoot, 'install-docker.sh')
     );
     await fs.chmod(path.join(dockerBundleRoot, 'install-docker.sh'), 0o755);
-    await copyFileInto(dockerImageTarPath, path.join(dockerBundleRoot, artifactNames['docker-image-tar']));
+    const bundleImage = `${PACKAGE_NAME}-bundle:${packageVersion}`;
+    run('docker', ['build', '-f', 'mediasoupServer/Dockerfile', '--build-arg',
+      `PACKAGE_UPDATE_PROFILE=${JSON.stringify(packageUpdateProfile('docker-bundle', packageVersion))}`, '-t', bundleImage, '.']);
+    run('docker', ['save', '-o', path.join(dockerBundleRoot, 'server-image.tar'), bundleImage]);
     await fs.writeFile(path.join(dockerBundleRoot, 'README.txt'), [
       'Speakeasy self-host Docker bundle',
       '',
-      `1. sudo ./install-docker.sh --image-tar=${artifactNames['docker-image-tar']} --mode=guided ...`,
+      `1. sudo ./install-docker.sh --image-tar=server-image.tar --mode=guided ...`,
       `2. The installer loads the local image tar, writes compose with pull_policy: never, and never pulls from a registry.`,
-      `3. Pass --image=${dockerImage} only if you have retagged the loaded image.`,
+      `3. Pass --image=${bundleImage} only if you have retagged the loaded image.`,
       ''
     ].join('\n'));
     dockerBundleResult = runCapture('tar', ['-C', dockerStageRoot, '-czf', dockerBundlePath, PACKAGE_NAME]);
@@ -564,11 +569,11 @@ Description: Speakeasy self-host server runtime
     ) {
       throw new Error('BLOCKER: Snap package manifest must identify a .snap file directly inside the output directory.');
     }
-    const canonicalSnapPath = path.join(outDir, artifactNames.snap);
+    const canonicalSnapPath = path.join(outDir, artifactNames['linux-snap']);
     if (reportedSnapPath !== canonicalSnapPath) {
       await fs.copyFile(reportedSnapPath, canonicalSnapPath);
     }
-    snapArtifact = await describeArtifact(canonicalSnapPath, 'snap');
+    snapArtifact = await describeArtifact(canonicalSnapPath, 'linux-snap');
   }
   if (!dryRun && snapArtifact === null) {
     throw new Error('BLOCKER: Snap package build completed without producing a .snap artifact.');
@@ -602,17 +607,17 @@ Description: Speakeasy self-host server runtime
 
   const artifacts = [];
   try {
-    artifacts.push(await describeArtifact(tarPath, 'tarball'));
+    artifacts.push(await describeArtifact(tarPath, 'linux-tarball'));
   } catch (error) {
     if (!dryRun || error.code !== 'ENOENT') {
       throw error;
     }
   }
   if (!dryRun) {
-    artifacts.push(await describeArtifact(debPath, 'deb'));
+    artifacts.push(await describeArtifact(debPath, 'linux-deb'));
     if (!skipDocker) {
       artifacts.push(await describeArtifact(dockerBundlePath, 'docker-bundle'));
-      artifacts.push(await describeArtifact(dockerImageTarPath, 'docker-image-tar'));
+      artifacts.push(await describeArtifact(dockerImageTarPath, 'docker-image'));
     }
     artifacts.push(snapArtifact);
   }

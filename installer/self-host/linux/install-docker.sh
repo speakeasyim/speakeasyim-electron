@@ -257,6 +257,9 @@ services:
     pull_policy: never
     network_mode: host
     restart: unless-stopped
+    environment:
+      SPEAKEASY_HOME: "${DATA_ROOT}"
+      SELFHOST_ENV_FILE: "${INSTALL_ROOT}/config/server.env"
     env_file:
       - "${INSTALL_ROOT}/config/server.env"
     volumes:

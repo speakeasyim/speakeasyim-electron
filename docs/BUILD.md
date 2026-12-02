@@ -36,3 +36,9 @@ For server distribution, run `npm run build:self-host:linux -- --node-root=/path
 ## Audio processing
 
 The client includes the DTLN WASM module. Rebuild it with Docker, WABT and network access to the pinned upstream source archives using `npm run build:dtln-wasm`. The recipe checks the downloaded archives and compares independent builds before installation.
+
+## Self-host server updates
+
+Release builds embed the public Ed25519 trust document and exact package identity (`packageKind` and `packageVersion`) in each self-host server payload. Set `SPEAKEASY_UPDATE_TRUST_FILE`, `SPEAKEASY_UPDATE_SIGNING_PRIVATE_KEY_FILE`, and `SPEAKEASY_SERVER_RELEASE_NOTES_URL` when signing a server release. Both `SPEAKEASY_SERVER_RELEASE_NOTES_URL` and `SPEAKEASY_SERVER_UPDATE_FEED_URL` must use HTTPS on a trusted origin (defaulting to `https://speakeasy.im/downloads/self-host/server-release-manifest.json`). For required Windows Authenticode publisher verification, supply the full publisher DN, PFX path, and password through `WINDOWS_UPDATE_PUBLISHER_DN`, `WINDOWS_CERTIFICATE_FILE`, and `WINDOWS_CERTIFICATE_PASSWORD`.
+
+The Admin Panel surfaces verified server update status on the dashboard and in **Settings -> Server & Network**. A settings administrator can download and cryptographically verify a native server update, then run the displayed host command to apply it. The installed `scripts/self-host/update-self-host-server.mjs` CLI also supports `--check`, `--stage`, `--apply`, `--apply-staged`, and `--dry-run`. A staged update can be verified and applied offline. Snap and Docker installations verify the signed manifest and display the exact host upgrade commands.
