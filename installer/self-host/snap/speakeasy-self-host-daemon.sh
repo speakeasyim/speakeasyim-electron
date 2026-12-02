@@ -17,6 +17,7 @@ if [[ ! -f "${ENV_FILE}" ]]; then
 fi
 
 mkdir -p "${HOME_ROOT}" "${TMP_ROOT}"
+export SPEAKEASY_HOME="${SNAP_COMMON}"
 export HOME="${HOME_ROOT}"
 export TMPDIR="${TMP_ROOT}"
 export PATH="${INSTALL_ROOT}/node/bin:${SNAP}/usr/bin:${PATH}"

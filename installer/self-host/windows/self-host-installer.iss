@@ -3,6 +3,7 @@
 #endif
 
 [Setup]
+SetupMutex=Global\SpeakeasySelfHostInstaller
 AppId={#SELFHOST_APP_ID}
 AppName={#SELFHOST_PRODUCT_NAME}
 AppVersion={#SELFHOST_PRODUCT_VERSION}

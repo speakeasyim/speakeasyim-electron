@@ -1095,3 +1095,6 @@ code,
         padding: 1rem;
     }
 }
+
+.server-updates { overflow-wrap: anywhere; }
+.server-updates pre { white-space: pre-wrap; }

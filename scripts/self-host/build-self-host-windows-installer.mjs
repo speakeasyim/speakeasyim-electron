@@ -1,3 +1,4 @@
+import { packageUpdateProfile, writePackageUpdateProfile } from './package-update-profile.mjs';
 import fs from 'fs';
 import crypto from 'node:crypto';
 import os from 'os';
@@ -375,7 +376,14 @@ async function main() {
   }
 
   const packageVersion = resolvePackageVersion();
+  const updateProfile = packageUpdateProfile('windows-installer', packageVersion);
   const compileRequested = Boolean(args.compile);
+  const signInstaller = compileRequested && process.env.WINDOWS_UPDATE_SIGNATURE_POLICY === 'required';
+  if (signInstaller) {
+    for (const name of ['WINDOWS_CERTIFICATE_FILE', 'WINDOWS_UPDATE_PUBLISHER_DN', 'WINDOWS_CERTIFICATE_PASSWORD']) {
+      if (!process.env[name]?.trim()) throw new Error(`Signing the server installer requires ${name}.`);
+    }
+  }
   const stageOutputRoot = path.resolve(
     args['stage-output-root'] || args.stageOutputRoot || getDefaultWindowsStageOutputRoot()
   );
@@ -413,6 +421,7 @@ async function main() {
       manifestPath: args['stage-manifest'] || args.stageManifest
     })
     : stageSelfHostedPayload({
+      updateProfile,
       repoRoot,
       platform: 'windows',
       outputRoot: stageOutputRoot,
@@ -427,6 +436,7 @@ async function main() {
       onProgress: createStageProgressLogger(!args.json)
     });
 
+  if (reuseStagedPayload) writePackageUpdateProfile(stageResult.appRoot, updateProfile);
   if (!args.json) {
     console.log('Auditing Windows self-host native binaries...');
   }
@@ -452,10 +462,21 @@ async function main() {
   const isccCommand = createIsccCommand(plan, {
     executable: isccExecutable || args.iscc || 'ISCC.exe'
   });
+  if (compileRequested && !isccExecutable) throw new Error('Compiling the Windows installer requires ISCC.');
   const compiled = Boolean(compileRequested && isccExecutable);
 
   if (compiled) {
     compileInstaller(isccExecutable, isccCommand);
+    if (signInstaller) {
+      const pfx = process.env.WINDOWS_CERTIFICATE_FILE;
+      const script = path.join(repoRoot, 'scripts/release/sign-self-host-installer.ps1');
+      const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+        toWindowsPath(script), '-Installer', toWindowsPath(plan.artifactPath), '-CertificateFile', toWindowsPath(pfx),
+        '-Publisher', process.env.WINDOWS_UPDATE_PUBLISHER_DN], { stdio: 'inherit',
+        env: { ...process.env, WSLENV: [process.env.WSLENV, 'WINDOWS_CERTIFICATE_PASSWORD'].filter(Boolean).join(':') } });
+      if (result.error) throw result.error;
+      if (result.status !== 0) throw new Error('Windows server installer signing failed.');
+    }
     stageSelfHostWindowsRelease({
       sourceDir: path.dirname(plan.artifactPath),
       stageDir: path.join(repoRoot, 'dist', 'public-release', 'downloads', 'self-host', 'windows'),

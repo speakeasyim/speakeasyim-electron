@@ -1,3 +1,4 @@
+import { writePackageUpdateProfile } from '../../../scripts/self-host/package-update-profile.mjs';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -75,6 +76,12 @@ const CRITICAL_PAYLOAD_FILES = Object.freeze([
   ['scripts', 'self-host', 'interactive-self-host-bootstrap.mjs'],
   ['scripts', 'self-host', 'launch-self-host-bootstrap-win.cmd'],
   ['scripts', 'self-host', 'run-self-host-server.mjs'],
+  ['scripts', 'self-host', 'update-self-host-server.mjs'],
+  ['js', 'updater', 'UpdateArtifactAuthenticity.js'],
+  ['js', 'updater', 'WindowsCodeSignature.js'],
+  ['shared', 'selfHostUpdateContract.mjs'],
+  ['shared', 'selfHostArtifactIntegrity.mjs'],
+  ['mediasoupServer', 'lib', 'selfHosted', 'serverUpdateService.js'],
   ['mediasoupServer', 'package.json'],
   ['mediasoupServer', 'package-lock.json'],
   ['mediasoupServer', 'server.js'],
@@ -996,7 +1003,9 @@ export function stageSelfHostedPayload(options = {}) {
     );
   }
 
+  if (options.updateProfile) writePackageUpdateProfile(path.join(installRoot, 'app'), options.updateProfile);
   const manifest = {
+    ...options.updateProfile,
     schemaVersion: 1,
     contractId: 'speakeasy-self-host-package-manifest',
     generatedAt: toIsoString(options.now),

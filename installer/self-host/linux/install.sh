@@ -809,6 +809,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+Environment="SPEAKEASY_HOME=${DATA_ROOT}"
 EnvironmentFile=${INSTALL_ROOT}/config/server.env
 WorkingDirectory=${INSTALL_ROOT}/app/mediasoupServer
 ExecStart=${INSTALL_ROOT}/node/bin/node server.js

@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('path');
+const { artifactName, packageKinds } = require('../../shared/selfHostUpdateContract.mjs');
 const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 
 function parseVersion(version) {
@@ -38,13 +39,7 @@ const SELF_HOST_SHA256SUMS_FILE = 'SHA256SUMS';
 const SELF_HOST_RELEASE_MANIFEST_SCHEMA = 'speakeasy-self-host-linux-release-manifest-v1';
 const SELF_HOST_PACKAGE_NAME = 'speakeasy-self-host';
 const SELF_HOST_ARCHITECTURE = 'amd64';
-const SELF_HOST_ARTIFACT_KINDS = Object.freeze([
-  'deb',
-  'tarball',
-  'docker-bundle',
-  'docker-image-tar',
-  'snap'
-]);
+const SELF_HOST_ARTIFACT_KINDS = Object.freeze(packageKinds.filter(kind => kind !== 'windows-installer'));
 
 function normalizeCanonicalVersion(version, label = 'version') {
   if (typeof version !== 'string' || version !== version.trim() || !VERSION_PATTERN.test(version)) {
@@ -63,13 +58,7 @@ function normalizeCanonicalVersion(version, label = 'version') {
 
 function createSelfHostLinuxArtifactNames(version) {
   const normalizedVersion = normalizeCanonicalVersion(version);
-  return Object.freeze({
-    deb: `${SELF_HOST_PACKAGE_NAME}_${normalizedVersion}_${SELF_HOST_ARCHITECTURE}.deb`,
-    tarball: `${SELF_HOST_PACKAGE_NAME}_${normalizedVersion}_linux_${SELF_HOST_ARCHITECTURE}.tar.gz`,
-    'docker-bundle': `${SELF_HOST_PACKAGE_NAME}_${normalizedVersion}_docker_${SELF_HOST_ARCHITECTURE}.tar.gz`,
-    'docker-image-tar': `${SELF_HOST_PACKAGE_NAME}_docker_image_${SELF_HOST_ARCHITECTURE}.tar`,
-    snap: `${SELF_HOST_PACKAGE_NAME}_${normalizedVersion}_${SELF_HOST_ARCHITECTURE}.snap`
-  });
+  return Object.freeze(Object.fromEntries(SELF_HOST_ARTIFACT_KINDS.map(kind => [kind, artifactName(kind, normalizedVersion)])));
 }
 
 function validateSelfHostLinuxReleaseManifest(manifest) {

@@ -5,6 +5,7 @@
 import { buildE2eeRecoveryAdminRoutes } from './api/e2eeRecoveryAdmin.js';
 import { buildApiDownloadRoutes } from './api/downloads.js';
 import { buildSoundboardRoutes } from './api/soundboard.js';
+import { buildServerUpdateRoutes } from './api/serverUpdates.js';
 import { buildOverviewRoutes } from './api/overview.js';
 import { buildInvitesRoutes } from './api/invites.js';
 import { buildRolesPermissionsRoutes } from './api/rolesPermissions.js';
@@ -19,6 +20,7 @@ import { buildDiagnosticsRoutes } from './api/diagnostics.js';
 
 export default async function apiRoutes(fastify) {
     await fastify.register(buildOverviewRoutes());
+    await fastify.register(buildServerUpdateRoutes());
     await fastify.register(buildProfileAndBrandingRoutes());
     await fastify.register(buildE2eeRecoveryAdminRoutes());
     await fastify.register(buildRoomRoutes());

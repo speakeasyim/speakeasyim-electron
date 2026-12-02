@@ -7,9 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const {
   UPDATE_AUTHENTICITY_SCHEMA_VERSION,
-  advanceReleaseKey,
-  validateRecoveryKey,
-  validateFeedHosts,
+  validateUpdateTrustDocument,
   isFullPublisherDn,
   exportEd25519PublicKeySpkiBase64,
   hashFileSha512,
@@ -37,16 +35,6 @@ function loadWindowsSignaturePolicy(env = process.env) {
   const publisher = getRequiredEnv(env, WINDOWS_PUBLISHER_DN_ENV);
   if (!isFullPublisherDn(publisher)) throw new Error('WINDOWS_UPDATE_PUBLISHER_DN must be a full distinguished name');
   return Object.freeze({ policy, publisherNames: Object.freeze([publisher]) });
-}
-
-function validateUpdateTrustDocument(document) {
-  if (!document || JSON.stringify(Object.keys(document)) !== JSON.stringify(['schemaVersion', 'recoveryKey', 'genesisKey', 'links', 'feedHosts']) ||
-      document.schemaVersion !== 2) throw new Error('Invalid update trust document');
-  const recoveryKey = validateRecoveryKey(document.recoveryKey);
-  const genesis = validateRecoveryKey(document.genesisKey);
-  const genesisKey = { epoch: 0, sequence: 0, ...genesis };
-  const releaseKey = advanceReleaseKey(genesisKey, document.links, recoveryKey);
-  return Object.freeze({ releaseKey, recoveryKey, genesisKey, links: document.links, feedHosts: validateFeedHosts(document.feedHosts) });
 }
 
 function loadUpdateTrustDocument(env = process.env) {

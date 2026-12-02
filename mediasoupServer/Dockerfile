@@ -55,6 +55,9 @@ COPY stylesheets ./stylesheets
 COPY vendor ./vendor
 COPY scripts/self-host ./scripts/self-host
 COPY scripts/runtime/windowsPath.js ./scripts/runtime/windowsPath.js
+COPY installer/self-host/linux/install-docker.sh ./install-docker.sh
+ARG PACKAGE_UPDATE_PROFILE
+RUN node -e "const profile = process.env.PACKAGE_UPDATE_PROFILE ? JSON.parse(process.env.PACKAGE_UPDATE_PROFILE) : { packageKind: 'docker-image', packageVersion: require('./mediasoupServer/package.json').version, updateFeedUrl: null, trustDocument: null }; require('node:fs').writeFileSync('package-manifest.json', JSON.stringify(profile))"
 
 RUN install -d -o node -g node \
   /app/data \
@@ -65,6 +68,7 @@ RUN install -d -o node -g node \
   /app/mediasoupServer/public/uploads
 
 ENV NODE_ENV=production \
+  SPEAKEASY_HOME=/app/data \
   ADMIN_CREDENTIALS_FILE=/app/data/first-admin.txt \
   ENVIRONMENT=Production \
   FASTIFY_LISTEN_PORT=8443 \

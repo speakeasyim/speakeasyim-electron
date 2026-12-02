@@ -1,3 +1,5 @@
+import { loadServerUpdates } from './serverUpdates.js';
+
 export async function load() {
     try {
         const response = await fetch('/api/admin/summary', { credentials: 'include' });
@@ -7,6 +9,8 @@ export async function load() {
             document.getElementById('pendingUsers').textContent = String(summary.users?.pending ?? 0);
             document.getElementById('totalRooms').textContent = String(summary.rooms?.total ?? 0);
             document.getElementById('activeInvites').textContent = String(summary.invites?.active ?? 0);
+            const updates = document.getElementById('dashboardServerUpdates');
+            if (updates) await loadServerUpdates(updates);
             const pruning = summary.migrationSnapshotPruning;
             const backupStatus = document.getElementById('migrationSnapshotPruning');
             backupStatus.hidden = pruning.status !== 'incomplete';
