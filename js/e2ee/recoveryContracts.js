@@ -10,6 +10,7 @@ export const RECOVERY_STATE_CHANGED_EVENT = 'e2ee-recovery-state-changed';
 // Recovery backup contents are user-identity/device state only (MLS group
 // state is contract-forbidden), so device linking state is the dirty signal.
 export const RECOVERY_INITIAL_BACKUP_REASON = 'recovery-registration-complete';
+export const RECOVERY_REGISTRATION_MISMATCH_CODE = 'recovery_registration_mismatch';
 export const E2EE_STALE_RECOVERY_OPERATION_CODE = 'E2EE_STALE_RECOVERY_OPERATION';
 export const RECOVERY_BACKUP_IDLE_FLUSH_MS = 30 * 1000;
 export const RECOVERY_BACKUP_MAX_DELAY_MS = 5 * 60 * 1000;
@@ -325,6 +326,12 @@ export function normalizeRecord(record) {
         state: requireString(record.state, 'record.state'),
         createdAt: requireString(record.createdAt, 'record.createdAt'),
         updatedAt: requireString(record.updatedAt, 'record.updatedAt')
+    });
+}
+
+export function recoveryBackupMismatch(cause) {
+    return Object.assign(new Error('Restore stopped because the backup did not match the one you selected. Refresh and review the latest backup before trying again.', { cause }), {
+        code: 'recovery_backup_mismatch'
     });
 }
 

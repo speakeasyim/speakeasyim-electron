@@ -17,7 +17,10 @@ export function base64UrlDecode(value, fieldName) {
         '='
     );
     try {
-        return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
+        const binary = atob(padded);
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+        return bytes;
     } catch {
         throw new Error(`[MLSGroupManager] ${fieldName} must be base64url`);
     }

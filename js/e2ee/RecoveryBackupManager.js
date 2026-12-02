@@ -1,6 +1,7 @@
 import { validatedRateLimitWait } from '../client-v2/shared/preconditionErrorCodes.js';
 import { ACTIVE_USER_IDENTITY_ROOT_FIELDS, identitySetupRefusal } from './deviceIdentity/wireContracts.js';
 import { RecoveryAttemptJournal, projectHistoryRestore } from './recoveryAttemptJournal.js';
+import { base64UrlDecode, sha256Base64Url } from './mlsGroup/encoding.js';
 import { RecoveryHistoryBackup } from './RecoveryHistoryBackup.js';
 import { readRecoveryBackupInputs } from './recoveryBackupContents.js';
 import { isOwnedWorkerPoolCancellation } from './E2eeMlsWorkerPool.js';
@@ -14,6 +15,8 @@ import {
     E2EE_PROTOCOL,
     E2EE_RECOVERY_PAYLOAD_VERSION,
     E2EE_RECOVERY_PROTOCOL,
+    RECOVERY_REGISTRATION_MISMATCH_CODE,
+    RECOVERY_BACKUP_FIELDS,
     RECOVERY_BACKUP_IDLE_FLUSH_MS,
     RECOVERY_BACKUP_MAX_DELAY_MS,
     RECOVERY_BACKUP_UPLOAD_SIGNATURE_FIELDS,
@@ -35,6 +38,7 @@ import {
     normalizeRestoreResult,
     normalizeThresholdRecoveryApproval,
     normalizeThresholdRecoveryRequest,
+    recoveryBackupMismatch,
     requireArray,
     requireFunction,
     requirePlainObject,
@@ -714,18 +718,37 @@ export class RecoveryBackupManager {
     async fetchRecoveryBackup(options) {
         assertPlainObject(options, 'fetchRecoveryBackup options');
         const scope = this._recoveryScope();
+        const owner = this._captureRecoveryLease();
+        const { record, latestBackup } = options;
+        if (!latestBackup || latestBackup.retentionState !== 'latest'
+            || latestBackup.recordId !== record.recordId || latestBackup.recoveryMode !== record.recoveryMode
+            || latestBackup.serverProfileId !== scope.serverProfileId || record.serverProfileId !== scope.serverProfileId) {
+            throw recoveryBackupMismatch();
+        }
         const data = await this._request('e2eeFetchRecoveryBackup', {
             ...this._baseContract(scope),
-            recordId: requireString(options.recordId, 'recordId'),
+            recordId: record.recordId,
             recoveryLoginToken: requireString(options.recoveryLoginToken, 'recoveryLoginToken')
         }, 'e2eeRecoveryBackupFetched');
-        return Object.freeze({
-            backup: normalizeBackup(data.backup),
-            backupCiphertext: validateBoundedBase64Url(data.backupCiphertext, 'backupCiphertext', {
-                minBytes: 1,
-                maxBytes: RECOVERY_MAX_BACKUP_CIPHERTEXT_BYTES
-            })
-        });
+        if (data.serverProfileId !== scope.serverProfileId || RECOVERY_BACKUP_FIELDS.some(field => data.backup?.[field] !== latestBackup[field])) {
+            throw recoveryBackupMismatch();
+        }
+        const { backupCiphertext } = data;
+        let backup;
+        let ciphertext;
+        try {
+            backup = normalizeBackup(data.backup);
+            const encoded = validateBoundedBase64Url(backupCiphertext, 'backupCiphertext', {
+                minBytes: backup.ciphertextSizeBytes, maxBytes: backup.ciphertextSizeBytes
+            });
+            ciphertext = base64UrlDecode(encoded, 'backupCiphertext');
+        } catch (error) {
+            throw recoveryBackupMismatch(error);
+        }
+        const digest = await sha256Base64Url(ciphertext);
+        this._assertRecoveryLease(owner, 'backup digest');
+        if (digest !== latestBackup.ciphertextSha256) throw recoveryBackupMismatch();
+        return Object.freeze({ backup, backupCiphertext });
     }
 
     async readRecoveryHistoryPage({ afterEventId }) {
@@ -944,6 +967,8 @@ export class RecoveryBackupManager {
         const backupPlaintext = requirePlainObject(options.backupPlaintext, 'backupPlaintext');
         const importedCounts = countRecoveryContentItems(backupPlaintext);
         const identityKeyMode = requireString(options.identityKeyMode, 'identityKeyMode');
+        if (!['preserve_user_key', 'rotate_user_key'].includes(identityKeyMode)) throw new Error('Recovery identity mode is invalid');
+        const expectedMode = identityKeyMode === 'preserve_user_key' ? 'preserve' : 'rotate';
         const restorePayload = {
             serverProfileId: scope.serverProfileId,
             userId: scope.userId,
@@ -1022,10 +1047,15 @@ export class RecoveryBackupManager {
             }
         }
         this._assertRecoveryLease(lease, 'recovery restore after device registration');
-        if (!['preserve', 'rotate'].includes(data.identityKeyMode)) throw new Error('Recovered device identity mode is invalid');
+        if (data.identityKeyMode !== expectedMode || data.serverProfileId !== registration.serverProfileId
+            || data.recoveryRecordId !== registration.recordId || data.recoveryGeneration !== registration.recoveryGeneration) {
+            throw Object.assign(new Error('Restore stopped because the server response did not match the recovery you confirmed. Refresh and review your devices before trying again.'), {
+                code: RECOVERY_REGISTRATION_MISMATCH_CODE
+            });
+        }
         let replacementId = null;
         let completed = { affectedRoomIds: [], revokedDeviceIds: [] };
-        if (data.identityKeyMode === 'preserve') {
+        if (expectedMode === 'preserve') {
             if (data.replacement !== null || data.replacementId !== null || data.revokedDeviceIds.length !== 0 || data.affectedRoomIds.length !== 0) {
                 throw new Error('Preserve recovery must not untrust devices or create a replacement');
             }
@@ -1064,15 +1094,15 @@ export class RecoveryBackupManager {
         this._assertRecoveryLease(lease, 'recovery restore after metadata refresh');
         return normalizeRestoreResult({
             restoredDeviceId: restored.deviceId,
-            recoveryGeneration: requireSafeInteger(data.recoveryGeneration, 'data.recoveryGeneration', 1),
+            recoveryGeneration: registration.recoveryGeneration,
             importedGroupCount: importedCounts.importedGroupCount,
             importedHistoryChunkCount: importedCounts.importedHistoryChunkCount,
             importedAttachmentKeyCount: importedCounts.importedAttachmentKeyCount,
             replacementId,
-            identityKeyMode: data.identityKeyMode,
+            identityKeyMode: expectedMode,
             rekeyedRoomIds: requireArray(completed.affectedRoomIds, 'completed.affectedRoomIds'),
             revokedDeviceIds: requireArray(completed.revokedDeviceIds, 'completed.revokedDeviceIds'),
-            requiresPostRecoveryRekey: data.identityKeyMode === 'rotate' && (restored.requiresPostRecoveryRekey === true ||
+            requiresPostRecoveryRekey: expectedMode === 'rotate' && (restored.requiresPostRecoveryRekey === true ||
                 options.rotationAccessBehavior === 'restore_then_rekey'),
             requiresHistoryReadd: restored.requiresHistoryReadd === true
         });
