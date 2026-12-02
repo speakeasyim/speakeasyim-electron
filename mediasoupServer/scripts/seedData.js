@@ -265,6 +265,7 @@ async function seedRolesAndPermissions() {
     'chat.message.delete_any',  // Delete any message for everyone
     'chat.message.moderate',    // Hide/unhide any message
 
+    'chat.customEmoji.manage',
     'file.moderate',
 
     // E2EE recovery permissions

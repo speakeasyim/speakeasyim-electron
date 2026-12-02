@@ -194,7 +194,6 @@ export async function load() {
         const featureData = await featuresResponse.json();
         const features = featureData.features || {};
         applyAdminPanelRefreshState(features['features.adminPanelRefresh'] === true);
-        const hasAdminPanelAccess = true;
 
         let runtimeConfigData = {
             settings: [],
@@ -234,12 +233,11 @@ export async function load() {
             serverIconData = {
                 enabled: payload?.enabled === true,
                 server: payload?.server || null,
-                canManage: hasAdminPanelAccess,
+                canManage: payload.canManage === true,
                 fetchError: null
             };
         } else {
             serverIconData.fetchError = 'Server icon metadata is currently unavailable.';
-            serverIconData.canManage = hasAdminPanelAccess;
         }
 
         let socialLoginData = {
@@ -787,7 +785,7 @@ function renderCustomEmojiManager(customEmojiData = {}, focusedWorkflowId = null
     }
     if (!canManage) {
         card.appendChild(createDomElement('div', {
-            text: 'You need admin panel permission to manage custom emoji assets.',
+            text: 'Your role needs the custom emoji management permission to change these assets.',
             className: 'text-warning mb-075'
         }));
     }
@@ -803,7 +801,7 @@ function renderCustomEmojiManager(customEmojiData = {}, focusedWorkflowId = null
     });
     infoGrid.appendChild(createInfoTile('Quota', `${emojis.filter(emoji => emoji.retired === false).length} / ${Number(policy?.maxCount || 0)}`));
     infoGrid.appendChild(createInfoTile('Max Asset Size (applies to new uploads)', `${Number(policy?.maxAssetSizeBytes || 0).toLocaleString()} B`));
-    card.appendChild(infoGrid);
+    if (canManage) card.appendChild(infoGrid);
     const uploadRow = createDomElement('div', {
         className: 'mb-100',
         style: 'display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: end;'
@@ -831,7 +829,7 @@ function renderCustomEmojiManager(customEmojiData = {}, focusedWorkflowId = null
         className: 'btn btn-primary',
         disabled: uploadDisabled
     }));
-    card.appendChild(uploadRow);
+    if (canManage) card.appendChild(uploadRow);
     const table = createDomElement('table', { className: 'table' });
     const thead = createDomElement('thead');
     const headerRow = createDomElement('tr');
@@ -924,7 +922,7 @@ function renderServerIconManager(serverIconData = {}, focusedWorkflowId = null) 
     toggleRow.appendChild(createSwitchControl(featureEnabled, {
         adminChange: 'toggle-feature',
         featureName: 'features.serverIcons'
-    }));
+    }, { disabled: !canManage }));
     card.appendChild(toggleRow);
     if (serverIconData?.fetchError) {
         card.appendChild(createDomElement('div', {
@@ -934,7 +932,7 @@ function renderServerIconManager(serverIconData = {}, focusedWorkflowId = null) 
     }
     if (!canManage) {
         card.appendChild(createDomElement('div', {
-            text: 'You need admin panel permission to manage the server icon.',
+            text: 'Your role needs the server settings management permission to change the icon.',
             className: 'text-warning mb-075'
         }));
     }
@@ -982,6 +980,7 @@ function renderServerIconManager(serverIconData = {}, focusedWorkflowId = null) 
     metadataText.appendChild(hashRow);
     metadata.appendChild(metadataText);
     card.appendChild(metadata);
+    if (!canManage) return card;
     const uploadRow = createDomElement('div', {
         style: 'display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: end;'
     });

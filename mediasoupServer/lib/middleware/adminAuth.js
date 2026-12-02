@@ -33,8 +33,12 @@ export async function requireAdminPanelAccess(req, rep) {
 }
 
 
+export function canManageSettings(userId) {
+    return permChecker.can(userId, 'system.manage_settings');
+}
+
 export async function requireSettingsManagementAccess(req, rep) {
-    const allowed = await permChecker.can(req.user.id, 'system.manage_settings');
+    const allowed = await canManageSettings(req.user.id);
     if (!allowed) {
         return rep.code(403).send({ error: 'Forbidden' });
     }
