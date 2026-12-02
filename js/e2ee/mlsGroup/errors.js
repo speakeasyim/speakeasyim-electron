@@ -1,4 +1,21 @@
-import { markExpectedPrecondition } from '../../client-v2/shared/preconditionErrorCodes.js';
+import { isRetiredConnectionError } from '../../client-v2/adapters/createSocketGateway.js';
+import { isBrandedExpectedPrecondition, isTemporaryServerRefusal, markExpectedPrecondition } from '../../client-v2/shared/preconditionErrorCodes.js';
+import { isRoomAuthorityPrepareRefusalCode } from '../../../shared/roomAuthorityTransitionContract.mjs';
+import { ROOM_MLS_MEMBERSHIP_REQUIRED_CODE } from '../../../shared/e2eeDeliveryContract.mjs';
+
+const CATCH_UP_REFUSAL_CODES = new Set([
+    'E2EE_AUTHORITY_TRANSITION_CANCELLED', 'E2EE_AUTHORITY_TRANSITION_EXPIRED',
+    'E2EE_AUTHORITY_TRANSITION_CONFLICT', 'E2EE_AUTHORITY_TRANSITION_UNRESOLVED',
+    'E2EE_ROOM_AUTHORITY_CLEANUP_PENDING', 'E2EE_ROOM_CATCH_UP_EPOCH_AHEAD',
+    'E2EE_GROUP_EPOCH_CONFLICT', 'E2EE_GROUP_SEQUENCE_CONFLICT',
+    'E2EE_ROOM_MLS_ACCESS_MUTATION_BLOCKED', 'E2EE_ROOM_LEAF_REMOVAL_PENDING',
+    'E2EE_IDENTITY_REPLACEMENT_ROOM_STATE', ROOM_MLS_MEMBERSHIP_REQUIRED_CODE
+]);
+
+export function isRoomCatchUpServerRefusal(error) {
+    if (isTemporaryServerRefusal(error)) return true;
+    return CATCH_UP_REFUSAL_CODES.has(error?.code) || isRoomAuthorityPrepareRefusalCode(error?.code);
+}
 
 export const ROOM_MLS_NOT_READY_CODE = 'E2EE_ROOM_MLS_NOT_READY';
 
@@ -26,6 +43,12 @@ export function isTrustedRootPinStaleOutcome(outcome) {
     return TRUSTED_ROOT_PIN_STALE_OUTCOMES.has(outcome);
 }
 
+export function isExpectedRoomCatchUpFailure(error) {
+    if (!isBrandedExpectedPrecondition(error)) return false;
+    if (error.code === ROOM_MLS_OPERATION_STALE_CODE) return !error.cause;
+    return isRoomCatchUpServerRefusal(error) || isRetiredConnectionError(error);
+}
+
 export function createRoomMlsError(message) {
     const error = new Error(`[MLSGroupManager] ${message}`);
     error.code = ROOM_MLS_NOT_READY_CODE;
@@ -36,6 +59,7 @@ export function createRoomMlsContextError(message, cause) {
     const error = new Error(message, { cause });
     if (typeof cause?.code === 'string' && cause.code) error.code = cause.code;
     if (cause?.details !== undefined && cause.details !== null) error.details = cause.details;
+    if (isBrandedExpectedPrecondition(cause)) markExpectedPrecondition(error);
     if (isTrustedRootPinStaleOutcome(cause)) TRUSTED_ROOT_PIN_STALE_OUTCOMES.add(error);
     return error;
 }

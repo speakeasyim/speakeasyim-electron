@@ -1,3 +1,4 @@
+import { markExpectedPrecondition } from '../shared/preconditionErrorCodes.js';
 import { createNonChatSocketContractRegistry } from '../socket/createNonChatSocketContractRegistry.js';
 import { claimOwnerFailureReport, createOwnerScope } from '../shared/createOwnerScope.js';
 import { E2EE_DELIVERY_RATE_LIMIT_POLICY_ID, rateLimitRetryAfterMs } from '../../../shared/rateLimitContract.mjs';
@@ -979,6 +980,7 @@ export function createSocketGateway() {
                 const error = new Error(`[ClientV2] SocketGateway.request is not attached for ${String(eventName || 'unknown event')}`);
                 if (state.connectionState !== 'connected') {
                     error.code = 'CLIENT_V2_SOCKET_TRANSPORT_UNAVAILABLE';
+                    markExpectedPrecondition(error);
                 }
                 throw error;
             }
