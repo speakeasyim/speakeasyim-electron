@@ -114,7 +114,8 @@ body {
     position: relative;
     width: 44px;
     height: 44px;
-    border: 1px solid transparent;
+    --avatar-ring-color: transparent;
+    border: 0;
     border-radius: 50% !important;
     display: flex;
     align-items: center;
@@ -132,7 +133,7 @@ body {
 .server-icon-item:hover {
     background: color-mix(in srgb, var(--sidebar-icon-hover) 74%, transparent);
     transform: scale(1.05);
-    border-color: color-mix(in srgb, var(--accent-gradient-end) 22%, transparent);
+    --avatar-ring-color: color-mix(in srgb, var(--accent-gradient-end) 22%, transparent);
 }
 
 .server-icon-item.selected {
@@ -161,8 +162,7 @@ body {
     right: 2px;
     width: 10px;
     height: 10px;
-    border-radius: 50% !important;
-    border: 2px solid var(--sidebar-bg);
+    --avatar-ring-color: var(--sidebar-bg);
     background: var(--status-text-color);
 }
 
@@ -350,7 +350,7 @@ body {
     position: static;
     width: 8px;
     height: 8px;
-    border: none;
+    box-shadow: none;
 }
 
 .expanded-server-status.status-connected .server-status-dot { background: var(--status-online); }

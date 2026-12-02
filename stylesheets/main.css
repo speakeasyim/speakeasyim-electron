@@ -7,6 +7,9 @@
 }
 
 :root {
+    --avatar-ring-width: 1.5px;
+    --avatar-ring-color: var(--text-muted);
+    --room-type-icon-size: 1.2em;
     --bg-color: #fcfcfc; /* Clean neutral white */
     --text-color: #343a40; /* Dark slate gray */
     --primary-color: #5b6abf; /* Slate blue accent */
@@ -701,8 +704,6 @@ button.icon-button {
     color: var(--text-on-primary);
     font-weight: 600;
     font-size: 16px;
-    position: relative;
-    overflow: hidden;
 }
 
 .user-avatar-image {
@@ -951,7 +952,6 @@ button.icon-button {
 .message-avatar {
     width: 40px;
     height: 40px;
-    border-radius: 50% !important;
     background-image: linear-gradient(135deg, color-mix(in srgb, var(--secondary-color) 82%, var(--bg-tertiary)), color-mix(in srgb, var(--primary-color) 28%, var(--secondary-color)));
     color: var(--text-on-primary);
     display: flex;
@@ -960,8 +960,6 @@ button.icon-button {
     font-weight: 600;
     font-size: 14px;
     flex-shrink: 0;
-    position: relative;
-    overflow: hidden;
 }
 
 .message-avatar-image {
@@ -981,7 +979,6 @@ button.icon-button {
 }
 
 .inline-user-avatar {
-    border-radius: 50% !important;
     background-image: linear-gradient(135deg, color-mix(in srgb, var(--secondary-color) 82%, var(--bg-tertiary)), color-mix(in srgb, var(--primary-color) 28%, var(--secondary-color)));
     color: var(--text-on-primary);
     display: inline-flex;
@@ -989,17 +986,30 @@ button.icon-button {
     justify-content: center;
     font-weight: 600;
     line-height: 1;
-    position: relative;
-    overflow: hidden;
     flex-shrink: 0;
 }
 
 .user-avatar,
+.message-avatar,
+.inline-user-avatar,
 .room-peer-avatar,
 .incoming-call-avatar,
-.channel-member-avatar {
-    border-radius: 50% !important;
+.channel-member-avatar,
+.dm-avatar,
+.user-list-avatar,
+.server-icon-item {
+    position: relative;
     overflow: hidden;
+    border-radius: 50% !important;
+
+    &::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        box-shadow: inset 0 0 0 var(--avatar-ring-width) var(--avatar-ring-color);
+        pointer-events: none;
+    }
 }
 
 .inline-user-avatar-image {
@@ -2934,7 +2944,21 @@ button.small {
     min-width: 0; /* Allow text to wrap */
 }
 
+.room-row .unread-badge {
+    min-width: 16px;
+    padding: 0 6px;
+    margin-right: 6px;
+    background: var(--primary-color);
+    color: var(--text-on-primary);
+    font-size: 11px;
+    text-align: center;
+    white-space: nowrap;
+}
+
 .room-tabs .room-icon {
+    width: var(--room-type-icon-size);
+    height: var(--room-type-icon-size);
+    shape-rendering: crispEdges;
     font-size: 18px;
     flex-shrink: 0;
     line-height: 1;
@@ -3039,8 +3063,8 @@ button.small {
 }
 
 .room-peer-item.speaking .room-peer-avatar {
-    box-shadow: 0 0 0 2px var(--speaking-color);
-    border-radius: 50%;
+    --avatar-ring-color: var(--speaking-color);
+    box-shadow: 0 0 0 var(--avatar-ring-width) var(--speaking-color);
 }
 
 @keyframes speakingGlow {
@@ -3315,11 +3339,6 @@ button.small {
 }
 
 .room-tabs .room-item.active .room-icon {
-    color: var(--primary-color);
-}
-
-.room-tabs .room-row .room-info .room-icon {
-    margin-right: 6px;
     color: var(--primary-color);
 }
 
@@ -3640,10 +3659,16 @@ button.small {
     text-align: center;
 }
 
+.server-status-dot,
 .user-status-dot {
+    border-radius: 50% !important;
+    box-shadow: inset 0 0 0 var(--avatar-ring-width) var(--avatar-ring-color);
+}
+
+.user-status-dot {
+    --avatar-ring-color: var(--bg-secondary);
     width: 8px;
     height: 8px;
-    border-radius: 50%;
     flex-shrink: 0;
 }
 
@@ -3934,9 +3959,6 @@ button.small {
 
     .room-tabs .room-icon {
         font-size: 14px;
-        margin-right: 2px;
-        line-height: 1;
-        flex-shrink: 0;
     }
 
     /* Hide full name, show single character */

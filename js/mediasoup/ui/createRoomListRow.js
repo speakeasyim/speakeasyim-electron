@@ -1,3 +1,4 @@
+const ROOM_TYPE_SYMBOLS = { voice: 'speaker', text: 'hash', forum: 'chat' };
 const RENDERED_ROOM_OWNER = 'client-v2-rendered-room-owner';
 
 function createRoomMediaStatus(documentObject) {
@@ -21,7 +22,7 @@ export function createRoomListRow({
     roomButtonDomId,
     roomName,
     roomType,
-    roomTypeIcon,
+    isPrivate = false,
     isActiveVoiceRoom,
     canJoin,
     joinNotice,
@@ -103,10 +104,13 @@ export function createRoomListRow({
     const roomInfo = documentObject.createElement('div');
     roomInfo.className = 'room-info';
 
-    const roomTypeIconElement = documentObject.createElement('span');
-    roomTypeIconElement.className = 'room-icon';
+    const roomTypeIconElement = documentObject.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    roomTypeIconElement.setAttribute('class', 'room-icon');
+    roomTypeIconElement.setAttribute('viewBox', '0 0 12 12');
     roomTypeIconElement.setAttribute('aria-hidden', 'true');
-    roomTypeIconElement.textContent = roomTypeIcon;
+    const symbol = documentObject.createElementNS('http://www.w3.org/2000/svg', 'use');
+    symbol.setAttribute('href', `#icon-${isPrivate ? 'lock' : ROOM_TYPE_SYMBOLS[roomType]}`);
+    roomTypeIconElement.appendChild(symbol);
     roomInfo.appendChild(roomTypeIconElement);
 
     const roomNameValue = String(roomName || '');
@@ -143,14 +147,6 @@ export function createRoomListRow({
         unreadBadge.dataset.clientV2Owner = RENDERED_ROOM_OWNER;
         unreadBadge.dataset.unreadFor = String(roomId ?? '');
         unreadBadge.style.display = 'none';
-        unreadBadge.style.minWidth = '16px';
-        unreadBadge.style.padding = '0 6px';
-        unreadBadge.style.borderRadius = '0';
-        unreadBadge.style.background = 'var(--primary-color)';
-        unreadBadge.style.color = '#fff';
-        unreadBadge.style.fontSize = '11px';
-        unreadBadge.style.textAlign = 'center';
-        unreadBadge.style.marginRight = '6px';
         roomButton.appendChild(unreadBadge);
     }
 

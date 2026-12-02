@@ -138,7 +138,6 @@ body.capture-shell .server-gear-btn {
     height: 36px;
     min-height: 36px;
     padding: 0;
-    border: 1px solid var(--capture-faded);
     background: transparent;
     color: var(--capture-faded);
     box-shadow: none;
@@ -147,6 +146,15 @@ body.capture-shell .server-gear-btn {
     text-transform: uppercase;
     border-radius: 50% !important;
     overflow: hidden;
+}
+
+body.capture-shell .server-icon-item {
+    --avatar-ring-color: currentColor;
+}
+
+body.capture-shell .server-add-btn,
+body.capture-shell .server-channel-manage-btn {
+    border: 1px solid var(--capture-faded);
 }
 
 body.capture-shell .server-icon-letter {
@@ -172,7 +180,7 @@ body.capture-shell .server-icon-item.selected {
 }
 
 body.capture-shell .server-status-dot {
-    border: 1px solid var(--capture-bg);
+    --avatar-ring-color: var(--capture-bg);
 }
 
 body.capture-shell .server-gear-btn {
@@ -366,8 +374,7 @@ body.capture-shell .sidebar-header .room-action-btn.small {
     justify-content: center;
 }
 
-body.capture-shell .pixel-icon,
-body.capture-shell .capture-room-heading-svg {
+body.capture-shell .pixel-icon {
     shape-rendering: crispEdges;
     display: block;
     width: 24px;
@@ -435,15 +442,18 @@ body.capture-shell .capture-room-heading {
 }
 
 body.capture-shell .capture-room-heading-icon {
-    flex: 0 0 24px;
-    height: 24px;
+    flex: 0 0 var(--room-type-icon-size);
+    height: var(--room-type-icon-size);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 0;
+    font-size: 24px;
 }
 
 body.capture-shell .capture-room-heading-svg {
+    width: 100%;
+    height: 100%;
+    shape-rendering: crispEdges;
     fill: currentColor;
 }
 
@@ -516,6 +526,7 @@ body.capture-shell .room-row {
 
 body.capture-shell .room-tabs button[data-room-id] {
     width: 100%;
+    min-width: 0;
     height: 36px;
     min-height: 36px;
     padding: 0 18px;
@@ -548,10 +559,30 @@ body.capture-shell .room-row.active-voice-room button[data-room-id] {
 }
 
 body.capture-shell .room-tabs .room-info {
-    gap: 0;
+    gap: 6px;
 }
 
-body.capture-shell .room-tabs .room-icon,
+body.capture-shell .room-tabs button[data-room-id]:has(.room-media-status, .room-join-notice) {
+    height: auto;
+    padding-block: 3px;
+}
+
+body.capture-shell .room-info:has(.room-media-status, .room-join-notice) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+}
+
+body.capture-shell .room-info:has(.room-media-status, .room-join-notice) .room-name {
+    flex: 1;
+}
+
+body.capture-shell .room-info :is(.room-media-status, .room-join-notice) {
+    flex-basis: 100%;
+    margin: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 body.capture-shell .room-tabs .room-name-short {
     display: none;
 }
@@ -614,11 +645,15 @@ body.capture-shell .user-list-name {
 }
 
 body.capture-shell .unread-badge {
-    background: transparent !important;
-    color: var(--capture-faded) !important;
+    background: transparent;
+    color: var(--capture-faded);
     font-family: 'Departure Mono', monospace;
-    font-size: 10px !important;
+    font-size: 10px;
     letter-spacing: 0.04em;
+}
+
+body.capture-shell .private-room-manage-button {
+    padding: 0 8px;
 }
 
 body.capture-shell .room-leave-button {
@@ -767,7 +802,6 @@ body.capture-shell .user-list-item:hover {
 body.capture-shell .user-list-avatar {
     width: 18px;
     height: 18px;
-    border-color: var(--capture-faded);
     color: var(--capture-base);
     font-size: 9px;
 }
@@ -826,7 +860,6 @@ body.capture-shell .dm-item.active .dm-open {
 body.capture-shell .dm-avatar {
     width: 18px;
     height: 18px;
-    border-color: var(--capture-faded);
     color: var(--capture-base);
     font-size: 9px;
 }
@@ -1170,7 +1203,6 @@ body.capture-shell .message-item:hover {
 
 body.capture-shell .message-avatar,
 body.capture-shell .inline-user-avatar {
-    border: 1px solid var(--capture-faded);
     border-radius: 50% !important;
     background: transparent;
     background-image: none;
@@ -1556,9 +1588,34 @@ body.capture-shell .screenshare-modal-header h3 {
         justify-content: center;
     }
 
+    body.capture-shell .rooms-list-main {
+        padding-inline: 0;
+    }
+
+    body.capture-shell .room-tabs button[data-room-id] {
+        padding-inline: 0;
+        flex-direction: column;
+        justify-content: center;
+    }
+
+    body.capture-shell .room-row .unread-badge {
+        margin: 0;
+        padding: 0;
+        letter-spacing: 0;
+    }
+
+    body.capture-shell .room-row :is(.room-leave-button, .private-room-manage-button) {
+        width: 24px;
+        min-width: 24px;
+        padding: 0;
+    }
+
+
     body.capture-shell .room-tabs .room-info {
         justify-content: center;
         width: 100%;
+        gap: 1px;
+        flex: none;
     }
 
     body.capture-shell .room-tabs .room-name {
@@ -1585,8 +1642,8 @@ body.capture-shell .screenshare-modal-header h3 {
     }
 
     body.capture-shell .chat-sidebar {
-        width: 56px;
-        min-width: 56px;
-        flex-basis: 56px;
+        width: 64px;
+        min-width: 64px;
+        flex-basis: 64px;
     }
 }
