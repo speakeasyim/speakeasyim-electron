@@ -284,7 +284,12 @@ export function createSessionService(options = {}) {
         }
 
         const startedAt = Date.now();
-        const welcomeResultPromise = waitForRuntimeState((nextSnapshot) => {
+        sessionSocketOwner.clearManualDisconnectFlag();
+        const connection = await sessionSocketOwner.connect({ autoSwitchToChat });
+        if (!['already-connected', 'started', 'in-progress'].includes(connection.outcome)) return syncRuntimeState().session;
+
+        const welcome = await waitForRuntimeState((nextSnapshot) => {
+            if (nextSnapshot.session.connectionStatus === 'password-change-required') return true;
             const welcomeAt = Number(nextSnapshot.session?.lastWelcomeAt || 0);
             const listedAt = Number(nextSnapshot.directory?.lastListedAt || 0);
             const authenticatedConnected = nextSnapshot.session.connectionStatus === 'connected' &&
@@ -294,18 +299,10 @@ export function createSessionService(options = {}) {
             const connectedBeforeHandshakeTimestamps = welcomeAt === 0 && listedAt === 0;
             return authenticatedConnected && (observedHandshake || connectedBeforeHandshakeTimestamps);
         }, {
-            timeoutMs,
+            timeoutMs: Math.max(1, timeoutMs - (Date.now() - startedAt)),
             description: 'connection handshake'
-        }).then((nextSnapshot) => ({ snapshot: nextSnapshot }), (error) => ({ error }));
-
-        sessionSocketOwner.clearManualDisconnectFlag();
-        const connection = await sessionSocketOwner.connect({ autoSwitchToChat });
-        if (!['already-connected', 'started', 'in-progress'].includes(connection.outcome)) return syncRuntimeState().session;
-
-        const welcomeResult = await welcomeResultPromise;
-        if (welcomeResult.error) {
-            throw welcomeResult.error;
-        }
+        });
+        if (welcome.session.connectionStatus === 'password-change-required') return welcome.session;
 
         if (refreshAfterConnect) {
             await refreshDirectory({ timeoutMs });

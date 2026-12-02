@@ -80,13 +80,7 @@ import { getServerProfileId } from './lib/e2eeServerProfileDb.js';
 import { acquireServingRuntimeGuard } from './lib/servingRuntimeGuard.js';
 import { closePurgedRoomRuntime, detachPurgedRoomRuntime } from './lib/roomLifecycleService.js';
 import { broadcastRoomsChanged } from './lib/socketMessageUtils.js';
-import { resolveAccountAccess } from './lib/accountAccess.js';
-import {
-  consumeWebSocketAdmissionTicket,
-  issueWebSocketAdmissionTicket,
-  parseWebSocketAdmissionProtocol
-} from './lib/websocketAdmissionTickets.js';
-import { shapeAuthenticatedUser } from './lib/userAvatarService.js';
+import { registerWebSocketAdmissionRoutes } from './routes/websocketAdmission.js';
 import { applyRefreshedSessionCookies, enforceResolvedAccountAccess, resolveRequestAuthContext } from './lib/authMiddleware.js';
 import { getAppFeature } from './lib/appFeatures.js';
 import {
@@ -836,47 +830,12 @@ export async function createFastifyServer() {
         RATE_LIMIT_POLICY_IDS.HTTP_AUTH_DELIVERY
     );
 
-    fastify.post('/api/ws-admission-ticket', {
-        preHandler: [authFlowRateLimitPreHandler, async (request, reply) => {
-            if (!request.user?.id || !request.session?.id) {
-                return reply.code(401).send({ error: 'Not authenticated' });
-            }
-        }, websocketAdmissionRateLimitPreHandler]
-    }, async (request, reply) => {
-        if (request.body !== undefined && (typeof request.body !== 'object' || request.body === null || Object.keys(request.body).length !== 0)) {
-            return reply.code(400).send({ error: 'WebSocket admission request body must be empty' });
-        }
-        const accountAccess = await resolveAccountAccess(request.user.id);
-        if (accountAccess.mode === 'denied' || accountAccess.mode === 'password_change_required') {
-            return reply.code(403).send({ error: 'Account is not eligible for WebSocket admission' });
-        }
-        return reply.send(await issueWebSocketAdmissionTicket({
-            sessionId: request.session.id,
-            userId: request.user.id
-        }));
-    });
-
-    // Initialize the WebSocket handler system (dynamic import to break circular deps)
     await initHandlerSystem();
-
-    console.log('🔗 Registering WebSocket connection handler...');
-    fastify.register(async (fastify) => {
-        fastify.get('/ws', {
-            websocket: true,
-            preHandler: [websocketHandshakeRateLimitPreHandler, async (request, reply) => {
-                const ticket = parseWebSocketAdmissionProtocol(request.headers['sec-websocket-protocol']);
-                const admission = await consumeWebSocketAdmissionTicket(ticket);
-                const accountAccess = await resolveAccountAccess(admission.userId);
-                if (accountAccess.mode === 'denied' || accountAccess.mode === 'password_change_required') {
-                    return reply.code(403).send({ error: 'Account is not eligible for WebSocket admission' });
-                }
-                const userRow = await getDb().selectFrom('user').selectAll().where('id', '=', admission.userId).executeTakeFirstOrThrow();
-                request.wsAdmissionContext = Object.freeze({
-                    sessionId: admission.sessionId,
-                    user: shapeAuthenticatedUser(userRow)
-                });
-            }]
-        }, handleWsConnection);
+    fastify.register(registerWebSocketAdmissionRoutes, {
+        authFlowRateLimitPreHandler,
+        websocketAdmissionRateLimitPreHandler,
+        websocketHandshakeRateLimitPreHandler,
+        handleWsConnection
     });
     console.log('✅ WebSocket connection handler registered');
 

@@ -1957,6 +1957,9 @@ export class RuntimeManagerConstruction {
                     electron: this._getElectronBridge(),
                     elements: {
                         $btnConnect: getById('btn_connect'),
+                        $passwordChangeNotice: getById('passwordChangeNotice'),
+                        $passwordChangeLink: getById('passwordChangeLink'),
+                        $passwordChangeRetry: getById('passwordChangeRetry'),
                         $btnDisconnect: getById('btn_disconnect'),
                         $txtConnection: getById('connection_status'),
                         $fsPublish: getById('fs_publish')

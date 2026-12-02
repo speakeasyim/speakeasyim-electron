@@ -181,6 +181,10 @@ export async function requireAuth(request, reply) {
         }
     }
 
+    return authorizeResolvedRequest(request, reply, resolution);
+}
+
+async function authorizeResolvedRequest(request, reply, resolution) {
     if (resolution.accountAccess?.mode === 'account_deletion_cleanup'
         && requestPathAllowed(request.url, ACCOUNT_DELETION_CLEANUP_ALLOWED_PATHS)) {
         applyResolvedAuth(request, resolution);
@@ -239,17 +243,7 @@ export async function requireAuthWithRedirect(request, reply) {
         }
     }
 
-    if (resolution.accountAccess?.mode === 'account_deletion_cleanup'
-        && requestPathAllowed(request.url, ACCOUNT_DELETION_CLEANUP_ALLOWED_PATHS)) {
-        applyResolvedAuth(request, resolution);
-        return;
-    }
-
-    if (!await requireActiveResolvedUser(resolution, reply)) {
-        return;
-    }
-
-    applyResolvedAuth(request, resolution);
+    return authorizeResolvedRequest(request, reply, resolution);
 }
 
 // Middleware to optionally load user if authenticated

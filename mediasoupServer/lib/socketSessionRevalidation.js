@@ -1,3 +1,4 @@
+import { PASSWORD_CHANGE_REFUSAL } from '../../shared/websocketAdmissionContract.mjs';
 import { encodeAuthDate } from './serverDateTime.js';
 import { AUTH_SESSION_EXPIRES_IN_SECONDS, AUTH_SESSION_UPDATE_AGE_SECONDS, AUTH_SESSION_NOT_REMEMBERED_SECONDS } from './authSessionPolicy.js';
 import { db } from './kyselyDb.js';
@@ -111,8 +112,10 @@ export async function closeSocketsWithRevokedSessions() {
       closedPeerCount += 1;
     }
   }
-  for (const peerId of accessRevokedPeerIds) {
-    const closed = closePeerSocket(peerId, { code: 4403, reason: 'Account access revoked' });
+  for (const peer of peers) {
+    if (!accessRevokedPeerIds.has(peer.peerId)) continue;
+    const reason = accessModes.get(peer.userId) === 'password_change_required' ? PASSWORD_CHANGE_REFUSAL.code : 'Account access revoked';
+    const closed = closePeerSocket(peer.peerId, { code: 4403, reason });
     if (closed) {
       closedPeerCount += 1;
     }

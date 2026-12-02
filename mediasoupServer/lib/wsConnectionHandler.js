@@ -1,4 +1,5 @@
 import { INTERNAL_ERROR_CODE } from '../../shared/requestRefusalContract.mjs';
+import { PASSWORD_CHANGE_REFUSAL } from '../../shared/websocketAdmissionContract.mjs';
 import { SERVER_WIRE_COMPATIBILITY_EPOCH } from './wireCompatibility.js';
 import { ATTACHMENT_UPLOAD_REFUSAL_CODES } from '../../shared/e2eeDeliveryContract.mjs';
 import { decodeRoomUploadChunk, UPLOAD_CHUNK_REFUSAL_CODES } from '../../shared/roomUploadChunkContract.mjs';
@@ -668,7 +669,7 @@ export async function handleWsConnection(socket, req) {
         });
         welcomeHandshakeCompleted = true;
         clearTimeout(welcomeHandshakeTimeout);
-        socket.close(4403, accountAccess.requiresPasswordChange ? 'Password change required' : `Account not active: ${accountAccess.status}`);
+        socket.close(4403, accountAccess.mode === 'password_change_required' ? PASSWORD_CHANGE_REFUSAL.code : `Account not active: ${accountAccess.status}`);
         return;
       }
       const userProfile = await userProfilesDb.getUserProfile(user.id);
