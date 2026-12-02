@@ -6,7 +6,7 @@ import { getPeerUser } from '../../mediasoup/peerManager.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
 import { assertExactSocketData } from '../roomDtoValidation.js';
 import { requireMediaRoomAccess } from './mediaRoomAccess.js';
-import { sendMediaOperationRefusal, accessRefusalReason } from './mediaOperationRefusal.js';
+import { isMediaAccessDenial, sendMediaOperationRefusal, accessRefusalReason } from './mediaOperationRefusal.js';
 
 const logger = new Logger();
 
@@ -69,7 +69,7 @@ export default class PauseProducerHandler extends BaseHandler {
                 surface: 'media_pause_producer'
             });
         } catch (error) {
-            if (!['FORBIDDEN', 'CONVERSATION_ACCESS_DENIED'].includes(error?.code)) throw error;
+            if (!isMediaAccessDenial(error)) throw error;
             return sendMediaOperationRefusal(socket, message, accessRefusalReason(error));
         }
         if (!current()) return sendMediaOperationRefusal(socket, message, 'target-unavailable');

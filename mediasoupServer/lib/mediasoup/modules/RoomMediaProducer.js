@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import { projectPublicProducerAppData } from '../../../../shared/mediaProduceContract.mjs';
 import { recordMediaResourceEvent, readMediaResourceEvents } from '../mediaResourceDiagnostics.js';
 // RoomMediaProducer.js - Media production and data channel management
@@ -840,7 +841,7 @@ export class RoomMediaProducer {
         const producer = peer.data.producers.get(producerId);
 
         if (!producer) {
-            throw createMediaError('NOT_FOUND', `producer with id "${producerId}" not found`);
+            throw new SocketClientError('NOT_FOUND', `producer with id "${producerId}" not found`);
         }
 
         this._closeThenFinalize(producer, 'explicit-producer-close');

@@ -1,3 +1,5 @@
+import { SocketClientError } from '../../SocketClientError.js';
+import { BAD_REQUEST_CODE, FORBIDDEN_CODE, INTERNAL_ERROR_CODE } from '../../../../shared/requestRefusalContract.mjs';
 import { CONVERSATION_ACCESS_DENIED_CODE } from '../../../../shared/e2eeDeliveryContract.mjs';
 import { UPLOAD_CHUNK_REFUSAL_CODES } from '../../../../shared/roomUploadChunkContract.mjs';
 import { evaluateRoomUploadPolicy, getRoomAttachmentMaxPlaintextBytes } from '../../roomAttachmentPolicy.js';
@@ -29,7 +31,7 @@ import {
 import { createPermissionChecker } from '../../rbac.js';
 import { sendError, sendSocketMessage } from '../../socketMessageUtils.js';
 import { logAudit } from '../../auditLogger.js';
-import { logSocketHandlerError } from '../base/expectedErrors.js';
+import { clientSocketErrorMessage, logSocketHandlerError } from '../base/expectedErrors.js';
 import {
     normalizeLinkPreviewResponseDTO,
     normalizeForumBoardDTO,
@@ -122,7 +124,7 @@ function requireForumData(message, eventName) {
         throw new Error(`Forum request validator is missing fields for ${eventName}`);
     }
     return assertExactSocketData(message, eventName, allowedFields, {
-        requiredFields: FORUM_REQUIRED_FIELDS[eventName]
+        requiredFields: FORUM_REQUIRED_FIELDS[eventName], missingFieldCode: BAD_REQUEST_CODE
     });
 }
 
@@ -285,7 +287,7 @@ function validateForumResponseData(event, data) {
 function normalizeString(value, label) {
     const normalized = (value ?? '');
     if (!normalized) {
-        throw new Error(`${label} is required`);
+        throw new SocketClientError(BAD_REQUEST_CODE, `${label} is required`);
     }
     return normalized;
 }
@@ -300,7 +302,7 @@ function serializeStoredSequenceId(value) {
 function normalizePositiveInteger(value, label) {
     const numericValue = Number(value);
     if (!Number.isInteger(numericValue) || numericValue <= 0) {
-        throw new Error(`${label} must be a positive integer`);
+        throw new SocketClientError(BAD_REQUEST_CODE, `${label} must be a positive integer`);
     }
     return numericValue;
 }
@@ -308,7 +310,7 @@ function normalizePositiveInteger(value, label) {
 function normalizeNonNegativeInteger(value, label) {
     const numericValue = Number(value);
     if (!Number.isInteger(numericValue) || numericValue < 0) {
-        throw new Error(`${label} must be a non-negative integer`);
+        throw new SocketClientError(BAD_REQUEST_CODE, `${label} must be a non-negative integer`);
     }
     return numericValue;
 }
@@ -354,7 +356,7 @@ async function loadRoomKeyedForumPollMessage({ roomId, messageId, userId, action
     const normalizedMessageId = normalizePositiveInteger(messageId, `${action}.messageId`);
     const message = await chatDb.getMessageById(normalizedMessageId);
     if (!message) {
-        throw new Error('Forum poll message not found');
+        throw new SocketClientError('NOT_FOUND', 'Forum poll message not found');
     }
     if (String(message.room_id) !== normalizedRoomId) {
         throw new Error('Forum poll message roomId does not match request roomId');
@@ -382,27 +384,21 @@ async function buildForumPollEventPayload({ message, userId, action, optionIndex
 }
 
 
-function createForumAttachmentError(code, message) {
-    const error = new Error(message);
-    error.code = code;
-    return error;
-}
-
 export function assertForumAttachmentTarget(target, { roomId, userId }) {
     if (!target) {
-        throw createForumAttachmentError('NOT_FOUND', 'Forum attachment target message not found');
+        throw new SocketClientError('NOT_FOUND', 'Forum attachment target message not found');
     }
     if (String(target.room_id) !== roomId) {
-        throw createForumAttachmentError('FORBIDDEN', 'Forum attachment target roomId does not match request roomId');
+        throw new SocketClientError(FORBIDDEN_CODE, 'Forum attachment target roomId does not match request roomId');
     }
     if (!target.forum_thread_id) {
-        throw createForumAttachmentError('BAD_REQUEST', 'Forum attachment upload requires a room-backed forum message');
+        throw new SocketClientError(BAD_REQUEST_CODE, 'Forum attachment upload requires a room-backed forum message');
     }
     if (String(target.user_id) !== String(userId)) {
-        throw createForumAttachmentError('FORBIDDEN', 'Forum attachments may only be uploaded by the message author');
+        throw new SocketClientError(FORBIDDEN_CODE, 'Forum attachments may only be uploaded by the message author');
     }
     if (target.thread_locked === true || target.thread_locked === 1) {
-        throw new Error('Forum thread is locked');
+        throw new SocketClientError(FORBIDDEN_CODE, 'Forum thread is locked');
     }
 }
 
@@ -443,8 +439,8 @@ export async function loadForumAttachmentTarget({ roomId, messageId, userId, byt
     });
     assertForumAttachmentTarget(target, { roomId: normalizedRoomId, userId });
     const uploadPolicy = evaluateRoomUploadPolicy(target, { byteSize, kind: 'forum', serverMaxPlaintextBytes });
-    if (uploadPolicy === 'disabled') throw createForumAttachmentError('FORBIDDEN', 'Forum attachment uploads are disabled for this room');
-    if (uploadPolicy === 'too_large') throw createForumAttachmentError('PAYLOAD_TOO_LARGE', 'Forum attachment exceeds the current file-size limit');
+    if (uploadPolicy === 'disabled') throw new SocketClientError(FORBIDDEN_CODE, 'Forum attachment uploads are disabled for this room');
+    if (uploadPolicy === 'too_large') throw new SocketClientError('PAYLOAD_TOO_LARGE', 'Forum attachment exceeds the current file-size limit');
     const maxFileSize = target.max_file_size;
     if (!Number.isSafeInteger(maxFileSize) || maxFileSize <= 0) {
         throw new Error('Forum attachment target room is missing max_file_size');
@@ -462,7 +458,7 @@ async function loadForumReactionTarget({ roomId, messageId, userId, action }) {
     const normalizedMessageId = normalizePositiveInteger(messageId, `${action}.messageId`);
     const message = await chatDb.getMessageById(normalizedMessageId);
     if (!message) {
-        throw new Error('Forum reaction target message not found');
+        throw new SocketClientError('NOT_FOUND', 'Forum reaction target message not found');
     }
     if (String(message.room_id) !== normalizedRoomId) {
         throw new Error('Forum reaction target roomId does not match request roomId');
@@ -514,7 +510,7 @@ export async function storeForumFileAttachment({ session, userId }) {
             !session.validation ||
             !session.stored
         ) {
-            throw createForumAttachmentError(
+            throw new SocketClientError(
                 'PAYLOAD_TOO_LARGE',
                 'Forum attachment binary no longer satisfies the room file-size limit'
             );
@@ -778,18 +774,6 @@ class ForumBaseHandler extends BaseHandler {
 
     async handleError(socket, message, context, error) {
         if (error.code === CONVERSATION_ACCESS_DENIED_CODE) return await super.handleError(socket, message, context, error);
-        let code = 'INTERNAL_ERROR';
-        if (error.message.includes('required') || error.message.includes('must be') || error.message.includes('No forum')) {
-            code = 'BAD_REQUEST';
-        } else if (error.message.includes('not found')) {
-            code = 'NOT_FOUND';
-        } else if (error.message.includes('Required permission missing') || error.message.includes('locked')) {
-            code = 'FORBIDDEN';
-        }
-        if (typeof error.code !== 'string' || !error.code) {
-            error.code = code;
-        }
-
         logSocketHandlerError(logger, `${this.handlerName} error:`, {
             error: error.message,
             stack: error.stack,
@@ -798,8 +782,8 @@ class ForumBaseHandler extends BaseHandler {
         }, error);
 
         await sendError(socket, {
-            code: error.code,
-            message: error.message,
+            code: typeof error.code === 'string' && error.code ? error.code : INTERNAL_ERROR_CODE,
+            message: clientSocketErrorMessage(error),
             id: message?.id
         });
     }
@@ -1019,7 +1003,7 @@ export class DeleteForumReplyHandler extends ForumBaseHandler {
         const messageId = normalizePositiveInteger(data.messageId, 'deleteForumReply.messageId');
         const target = await chatDb.getMessageById(messageId);
         if (!target || String(target.room_id) !== roomId || !target.forum_thread_id) {
-            throw new Error('Forum reply not found');
+            throw new SocketClientError('NOT_FOUND', 'Forum reply not found');
         }
         const thread = await forumDb.getThreadById(target.forum_thread_id);
         if (String(thread.rootMessageId) === String(messageId)) {
@@ -1032,9 +1016,7 @@ export class DeleteForumReplyHandler extends ForumBaseHandler {
             : 'chat.message.delete_any';
         const checker = createPermissionChecker({ cacheMode: 'shared' });
         if (!await checker.can(context.user.id, requiredPermission, roomId)) {
-            const error = new Error(`Required permission missing: ${requiredPermission} for deleteForumReply`);
-            error.code = 'FORBIDDEN';
-            throw error;
+            throw new SocketClientError(FORBIDDEN_CODE, `Required permission missing: ${requiredPermission} for deleteForumReply`);
         }
 
         const deleted = await chatDb.deleteMessage(messageId, context.user.id);
@@ -1098,7 +1080,7 @@ export class GetForumThreadHistoryPageHandler extends ForumBaseHandler {
         const thread = await forumDb.getThreadById(data.threadId);
         await assertCanReadForumRoom(context.user.id, thread.roomId, 'history');
         if (requestPage.direction !== 'before') {
-            throw new Error('page.direction must be before');
+            throw new SocketClientError(BAD_REQUEST_CODE, 'page.direction must be before');
         }
         const page = await forumDb.getForumThreadHistoryPage({
             threadId: thread.threadId,

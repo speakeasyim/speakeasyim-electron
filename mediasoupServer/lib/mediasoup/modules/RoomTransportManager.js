@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import { recordMediaResourceEvent } from '../mediaResourceDiagnostics.js';
 // RoomTransportManager.js - WebRTC transport creation and management
 import Logger from '../../Logger.js';
@@ -203,9 +204,7 @@ export class RoomTransportManager {
     async closeWebRtcTransport(peerId, transportId) {
         const retained = this._retainedTransports.get(transportId);
         if (!retained || retained.peer.id !== peerId) {
-            const error = new Error(`transport with id "${transportId}" not found`);
-            error.code = 'NOT_FOUND';
-            throw error;
+            throw new SocketClientError('NOT_FOUND', `transport with id "${transportId}" not found`);
         }
         await this._retireTransport(retained.peer, retained.transport);
         return 'Success';

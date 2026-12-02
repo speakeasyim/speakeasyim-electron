@@ -1,3 +1,5 @@
+import { BAD_REQUEST_CODE, FORBIDDEN_CODE, INTERNAL_ERROR_CODE } from '../../../../shared/requestRefusalContract.mjs';
+import { SocketClientError } from '../../SocketClientError.js';
 import { BaseHandler } from '../base/BaseHandler.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
 import Logger from '../../Logger.js';
@@ -5,7 +7,7 @@ import { retainedResourceRooms } from '../../mediasoup/roomManager.js';
 import { sendError } from '../../socketMessageUtils.js';
 import { logAudit } from '../../auditLogger.js';
 import { requireMediaRoomAccess } from '../media/mediaRoomAccess.js';
-import { logSocketHandlerError } from '../base/expectedErrors.js';
+import { UNEXPECTED_SOCKET_ERROR_MESSAGE, logSocketHandlerError } from '../base/expectedErrors.js';
 
 const logger = new Logger();
 
@@ -32,7 +34,7 @@ export class StopWatchingScreenHandler extends BaseHandler {
             || Object.keys(data).sort().join(',') !== 'ghostPeerId,producerId,roomId,watchRequestId'
             || !canonicalId(message.id) || !canonicalId(data.roomId) || !canonicalId(data.producerId)
             || !canonicalId(data.watchRequestId) || (data.ghostPeerId !== null && !canonicalId(data.ghostPeerId))) {
-            throw Object.assign(new Error('Stop requires exact room, producer, watch request and nullable ghost identity'), { code: 'BAD_REQUEST' });
+            throw new SocketClientError(BAD_REQUEST_CODE, 'Stop requires exact room, producer, watch request and nullable ghost identity');
         }
     }
 
@@ -58,13 +60,15 @@ export class StopWatchingScreenHandler extends BaseHandler {
     }
 
     async handleError(socket, message, context, error) {
+        const expected = error instanceof SocketClientError
+            && [BAD_REQUEST_CODE, FORBIDDEN_CODE, 'WATCH_CONNECTION_RETIRED'].includes(error.code);
         logSocketHandlerError(logger, 'StopWatchingScreenHandler error', {
             error: error.message, stack: error.stack, messageType: message?.event,
             hasUserId: Boolean(context.user?.id), hasSocketId: Boolean(socket?.id)
-        }, error);
+        }, error, expected);
         await sendError(socket, {
-            code: ['BAD_REQUEST', 'FORBIDDEN', 'WATCH_CONNECTION_RETIRED'].includes(error.code) ? error.code : 'INTERNAL_ERROR',
-            message: error.message, id: message?.id
+            code: expected ? error.code : INTERNAL_ERROR_CODE,
+            message: expected ? error.message : UNEXPECTED_SOCKET_ERROR_MESSAGE, id: message?.id
         });
     }
 }

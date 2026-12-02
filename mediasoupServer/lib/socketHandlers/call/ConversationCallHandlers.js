@@ -1,6 +1,9 @@
 import runtime from '../../../serverRuntime.js';
+import { SocketClientError } from '../../SocketClientError.js';
 import { BaseHandler } from '../base/BaseHandler.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
+import { UNEXPECTED_SOCKET_ERROR_MESSAGE, clientSocketErrorMessage, isExpectedSocketHandlerError, logSocketHandlerError } from '../base/expectedErrors.js';
+import { CONVERSATION_ACCESS_DENIED_CODE } from '../../../../shared/e2eeDeliveryContract.mjs';
 import callManager, { CONVERSATION_CALL_RING_TIMEOUT_MS } from '../../callManager.js';
 import roomsDb from '../../roomsDb.js';
 import {
@@ -56,15 +59,11 @@ function normalizeId(value, label) {
 
 function requirePrivateRoom(room) {
     if (!room) {
-        const error = new Error('Private conversation not found');
-        error.code = 'NOT_FOUND';
-        throw error;
+        throw new SocketClientError('NOT_FOUND', 'Private conversation not found');
     }
     const roomKind = String(room.private_room_kind || '').trim();
     if (room.is_private !== true || (roomKind !== 'direct' && roomKind !== 'private_group')) {
-        const error = new Error('Conversation calls require a private conversation room');
-        error.code = 'BAD_REQUEST';
-        throw error;
+        throw new SocketClientError('BAD_REQUEST', 'Conversation calls require a private conversation room');
     }
 }
 
@@ -149,9 +148,7 @@ function requireUserAvailableForCall(userId, callId) {
         return;
     }
     if (!callManager.isUserAvailableForConversationCall(userId)) {
-        const error = new Error('You are already in a call');
-        error.code = 'ALREADY_IN_CALL';
-        throw error;
+        throw new SocketClientError('ALREADY_IN_CALL', 'You are already in a call');
     }
 }
 
@@ -163,26 +160,20 @@ function getOnlineFreeRingUserIds(memberUserIds, authorizedUserIds, callerId, ro
     for (const userId of candidates) {
         if (!authorized.has(userId)) {
             if (roomType === 'direct') {
-                const error = new Error('User is not online');
-                error.code = 'USER_OFFLINE';
-                throw error;
+                throw new SocketClientError('USER_OFFLINE', 'User is not online');
             }
             continue;
         }
         const isOnline = getPeersByUserId(userId).some((peer) => isSocketOpen(peer?.socket));
         if (!isOnline) {
             if (roomType === 'direct') {
-                const error = new Error('User is not online');
-                error.code = 'USER_OFFLINE';
-                throw error;
+                throw new SocketClientError('USER_OFFLINE', 'User is not online');
             }
             continue;
         }
         if (!isUserFreeForRing(userId)) {
             if (roomType === 'direct') {
-                const error = new Error('User is already in a call');
-                error.code = 'USER_BUSY';
-                throw error;
+                throw new SocketClientError('USER_BUSY', 'User is already in a call');
             }
             continue;
         }
@@ -625,10 +616,16 @@ export async function ejectUserFromConversationCall({ conversationRoomId, userId
     return { inspectedCount: agedCalls.length, endedCount };
 }
 
-function sendHandlerError(handler, socket, message, error) {
+function sendHandlerError(handler, socket, message, context, error) {
+    const clientError = error instanceof SocketClientError;
+    logSocketHandlerError(logger, `${handler.handlerName} error`, {
+        error: error.message, userId: context.user?.id
+    }, error, clientError && isExpectedSocketHandlerError(error));
+    const denial = error?.code === CONVERSATION_ACCESS_DENIED_CODE;
+    const clientMessage = denial || clientError ? clientSocketErrorMessage(error) : UNEXPECTED_SOCKET_ERROR_MESSAGE;
     return sendError(socket, {
-        code: error.code || 'HANDLER_ERROR',
-        message: error.message,
+        code: clientError && typeof error?.code === 'string' && error.code ? error.code : 'HANDLER_ERROR',
+        message: clientMessage,
         id: message?.id
     });
 }
@@ -700,12 +697,7 @@ export class StartConversationCallHandler extends BaseHandler {
     }
 
     async handleError(socket, message, context, error) {
-        logger.error('StartConversationCallHandler error:', {
-            error: error.message,
-            stack: error.stack,
-            userId: context.user?.id
-        });
-        await sendHandlerError(this, socket, message, error);
+        await sendHandlerError(this, socket, message, context, error);
     }
 }
 
@@ -790,11 +782,7 @@ export class RespondConversationCallHandler extends BaseHandler {
     }
 
     async handleError(socket, message, context, error) {
-        logger.error('RespondConversationCallHandler error:', {
-            error: error.message,
-            userId: context.user?.id
-        });
-        await sendHandlerError(this, socket, message, error);
+        await sendHandlerError(this, socket, message, context, error);
     }
 }
 
@@ -857,11 +845,7 @@ export class JoinConversationCallHandler extends BaseHandler {
     }
 
     async handleError(socket, message, context, error) {
-        logger.error('JoinConversationCallHandler error:', {
-            error: error.message,
-            userId: context.user?.id
-        });
-        await sendHandlerError(this, socket, message, error);
+        await sendHandlerError(this, socket, message, context, error);
     }
 }
 
@@ -893,9 +877,7 @@ export class LeaveConversationCallHandler extends BaseHandler {
         const callId = normalizeId(message.data.callId, 'callId');
         const call = callManager.getCall(callId);
         if (!call) {
-            const error = new Error('Call not found or already ended');
-            error.code = 'CALL_NOT_FOUND';
-            throw error;
+            throw new SocketClientError('CALL_NOT_FOUND', 'Call not found or already ended');
         }
         callManager.requireUserInCall(callId, userId);
         const participation = call.participantLifetimes.get(userId);
@@ -934,11 +916,7 @@ export class LeaveConversationCallHandler extends BaseHandler {
     }
 
     async handleError(socket, message, context, error) {
-        logger.error('LeaveConversationCallHandler error:', {
-            error: error.message,
-            userId: context.user?.id
-        });
-        await sendHandlerError(this, socket, message, error);
+        await sendHandlerError(this, socket, message, context, error);
     }
 }
 
@@ -986,11 +964,7 @@ export class GetActiveConversationCallsHandler extends BaseHandler {
     }
 
     async handleError(socket, message, context, error) {
-        logger.error('GetActiveConversationCallsHandler error:', {
-            error: error.message,
-            userId: context.user?.id
-        });
-        await sendHandlerError(this, socket, message, error);
+        await sendHandlerError(this, socket, message, context, error);
     }
 }
 

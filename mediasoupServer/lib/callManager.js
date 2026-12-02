@@ -1,3 +1,4 @@
+import { SocketClientError } from './SocketClientError.js';
 import crypto from 'crypto';
 
 export const CONVERSATION_CALL_RING_TIMEOUT_MS = 60_000;
@@ -188,10 +189,10 @@ class ConversationCallManager {
         const normalizedUserId = requireId(startedByUserId, 'startedByUserId');
 
         if (!this.isUserAvailableForConversationCall(normalizedUserId)) {
-            throw createCallManagerError('ALREADY_IN_CALL', 'You are already in a call');
+            throw new SocketClientError('ALREADY_IN_CALL', 'You are already in a call');
         }
         if (this._callIdsByRoomId.has(normalizedRoomId) || this._reservedCallIdsByRoomId.has(normalizedRoomId)) {
-            throw createCallManagerError('CALL_ALREADY_ACTIVE', 'This private conversation already has an active call');
+            throw new SocketClientError('CALL_ALREADY_ACTIVE', 'This private conversation already has an active call');
         }
 
         const callId = crypto.randomUUID();
@@ -393,15 +394,11 @@ class ConversationCallManager {
     requireUserInCall(callId, userId) {
         const call = this.getCall(callId);
         if (!call) {
-            const error = new Error('Call not found or already ended');
-            error.code = 'CALL_NOT_FOUND';
-            throw error;
+            throw new SocketClientError('CALL_NOT_FOUND', 'Call not found or already ended');
         }
         const normalizedUserId = (userId || '');
         if (!call.participantUserIds.has(normalizedUserId) && !call.ringingUserIds.has(normalizedUserId) && !call.pendingMediaJoins.has(normalizedUserId)) {
-            const error = new Error('Not a participant of this call');
-            error.code = 'CALL_NOT_PARTICIPANT';
-            throw error;
+            throw new SocketClientError('CALL_NOT_PARTICIPANT', 'Not a participant of this call');
         }
         return call;
     }

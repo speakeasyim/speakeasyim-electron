@@ -1,7 +1,7 @@
 import { MEDIA_OPERATION_REFUSED_EVENT, decodeMediaOperationRefusalEnvelope, isMediaOperationRefusal, assertExactMediaOperationRefusal } from './mediaOperationRefusalContract.mjs';
 
 import { RATE_LIMIT_EXCEEDED_CODE } from './rateLimitContract.mjs';
-import { FORBIDDEN_CODE } from './requestRefusalContract.mjs';
+import { BAD_REQUEST_CODE, FORBIDDEN_CODE, INTERNAL_ERROR_CODE } from './requestRefusalContract.mjs';
 import { assertDeclaredIdFields, parseUuidId, parseMediaRoomId, parsePeerId, parseGhostPeerId, parseBetterAuthId, parseSocketCallbackId, nullableId } from './idFamilyContract.mjs';
 export const GHOST_CONSUMER_DTO_FIELDS = Object.freeze([
     'roomId',
@@ -47,9 +47,9 @@ export function assertExactGhostConsumerDTO(value, fieldName = 'GhostConsumerDTO
 export const WATCH_CLEANUP_FAILED_CODE = 'WATCH_CLEANUP_FAILED';
 
 export const SCREEN_WATCH_REJECTION_CODES = Object.freeze([
-    'BAD_REQUEST', FORBIDDEN_CODE, 'WATCH_TARGET_INVALID', 'WATCH_TARGET_MISMATCH',
+    BAD_REQUEST_CODE, FORBIDDEN_CODE, 'WATCH_TARGET_INVALID', 'WATCH_TARGET_MISMATCH',
     'WATCH_CONNECTION_RETIRED', 'WATCH_CANCELLED', RATE_LIMIT_EXCEEDED_CODE,
-    'INTERNAL_ERROR', WATCH_CLEANUP_FAILED_CODE
+    INTERNAL_ERROR_CODE, WATCH_CLEANUP_FAILED_CODE
 ]);
 
 const WATCH_COMMON_FIELDS = ['version', 'outcome', 'roomId', 'producerId', 'connectionId'];

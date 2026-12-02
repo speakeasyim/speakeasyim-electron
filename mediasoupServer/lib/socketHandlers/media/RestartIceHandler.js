@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import { errors } from 'mediasoup';
 import { BaseHandler } from '../base/BaseHandler.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
@@ -29,7 +30,7 @@ export class RestartIceHandler extends BaseHandler {
 
         const { transportId } = assertExactSocketData(message, 'restartIce', ['transportId']);
         if (typeof transportId !== 'string' || !transportId || transportId.trim() !== transportId || transportId.length > 256) {
-            throw Object.assign(new Error('transportId must be a canonical identifier'), { code: 'BAD_REQUEST' });
+            throw new SocketClientError('BAD_REQUEST', 'transportId must be a canonical identifier');
         }
     }
 

@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import Logger from '../../Logger.js';
 import BaseHandler from '../base/BaseHandler.js';
 import { assertExactSoundboardSoundDeletedDTO } from '../../../../shared/soundboardContract.mjs';
@@ -11,7 +12,7 @@ import { canonicalSoundboardPeerUserId, recordSoundboardBroadcastSkip, sendSound
 const logger = new Logger('SoundboardDeletion');
 
 function soundNotFoundError() {
-    return Object.assign(new Error('Sound not found'), { code: 'NOT_FOUND' });
+    return new SocketClientError('NOT_FOUND', 'Sound not found');
 }
 
 export default class SoundboardDeleteHandler extends BaseHandler {

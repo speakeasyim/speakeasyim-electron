@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import { BaseHandler } from '../base/BaseHandler.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
 import { allRooms } from '../../mediasoup/roomManager.js';
@@ -91,7 +92,7 @@ export class RoomJoinHandler extends BaseHandler {
         room = allRooms.get(message.data.roomId);
         
         if (!room) {
-            throw createRoomJoinError('NOT_FOUND', 'Room not found');
+            throw new SocketClientError('NOT_FOUND', 'Room not found');
         }
 
         if (room._isCallRoom) {
@@ -111,7 +112,7 @@ export class RoomJoinHandler extends BaseHandler {
         }
 
         if (!peerId) {
-            throw createRoomJoinError('BAD_REQUEST', 'Authenticated peer is required');
+            throw new SocketClientError('BAD_REQUEST', 'Authenticated peer is required');
         }
 
         // Check if peer is currently in a different room and close them from it first

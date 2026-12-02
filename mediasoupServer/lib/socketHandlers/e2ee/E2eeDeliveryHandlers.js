@@ -1,7 +1,8 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import { prepareRoomConversationSelfUpdate, commitRoomConversationSelfUpdate } from '../../e2eeDelivery/roomSelfUpdate.js';
 import { UPLOAD_CHUNK_REFUSAL_CODES } from '../../../../shared/roomUploadChunkContract.mjs';
 import { parseUuidId as requireUuid } from '../../../../shared/idFamilyContract.mjs';
-import { AUTHORITY_TRANSITION_REQUEST_FIELDS, assertAuthorityTransitionRequest, assertAuthorityTransitionResponse, assertRoomAuthorityPrepareRefusal } from '../../../../shared/roomAuthorityTransitionContract.mjs';
+import { AUTHORITY_TRANSITION_REQUEST_FIELDS, assertAuthorityTransitionRequest, assertAuthorityTransitionResponse, assertRoomAuthorityPrepareRefusal, isRoomAuthorityPrepareRefusalCode } from '../../../../shared/roomAuthorityTransitionContract.mjs';
 import { enqueueAuthorityTransition, readAuthorityTransition, sealAuthorityTransition, cancelAuthorityTransition, ROOM_SEQUENCE_RESERVATION_ABANDONED } from '../../e2eeRoomAuthorityTransitions.js';
 import { BaseHandler } from '../base/BaseHandler.js';
 import { conversationAccessDenial } from '../../conversationAccessDenial.js';
@@ -80,8 +81,8 @@ import {
 } from '../../e2eeSocketEvents.js';
 import { finalizePendingDeviceRevocation } from '../../e2eeRootAuthorityDb.js';
 import Logger from '../../Logger.js';
-import { logSocketHandlerError } from '../base/expectedErrors.js';
-import { CONVERSATION_ACCESS_DENIED_CODE, ROOM_AUTHORITY_REQUEST_FIELDS, ROOM_AUTHORITY_RESPONSE_FIELDS, ROOM_AUTHORITY_RESPONSE_EVENTS } from '../../../../shared/e2eeDeliveryContract.mjs';
+import { clientSocketErrorMessage, logSocketHandlerError } from '../base/expectedErrors.js';
+import { ATTACHMENT_UPLOAD_REFUSAL_CODES, CONVERSATION_ACCESS_DENIED_CODE, ROOM_AUTHORITY_REQUEST_FIELDS, ROOM_AUTHORITY_RESPONSE_FIELDS, ROOM_AUTHORITY_RESPONSE_EVENTS } from '../../../../shared/e2eeDeliveryContract.mjs';
 import {
   E2EE_ENCRYPTED_FILE_UPLOADED_FIELDS,
   E2EE_ENCRYPTED_ROOM_EVENT_FIELDS,
@@ -97,6 +98,15 @@ import {
 } from '../../../../shared/roomDtoForbiddenFields.mjs';
 
 const logger = new Logger('E2eeDeliveryHandlers');
+
+const DELIVERY_ERROR_CODES_WITH_DETAILS = new Set([
+  'E2EE_AUTHORITY_TRANSITION_CANCELLED',
+  'E2EE_AUTHORITY_TRANSITION_EXPIRED',
+  'E2EE_GROUP_EPOCH_CONFLICT',
+  'E2EE_GROUP_SEQUENCE_CONFLICT',
+  'E2EE_IDENTITY_REPLACEMENT_ROOM_STATE',
+  ATTACHMENT_UPLOAD_REFUSAL_CODES.storageFull
+]);
 
 function assertDataObject(message, label) {
   const data = message?.data;
@@ -1381,14 +1391,6 @@ class E2eeDeliveryBaseHandler extends BaseHandler {
   }
 
   async handleError(socket, message, context, error) {
-    const denial = error.code === CONVERSATION_ACCESS_DENIED_CODE ? conversationAccessDenial(error) : null;
-    let details = error?.details ?? null;
-    if (denial) {
-      details = details === null ? { reason: denial.reason } : {
-        ...assertRoomAuthorityPrepareRefusal(details),
-        details: { ...details.details, reason: denial.reason }
-      };
-    }
     logSocketHandlerError(logger, `${this.handlerName} failed`, {
       error: error.message,
       stack: error.stack,
@@ -1397,9 +1399,20 @@ class E2eeDeliveryBaseHandler extends BaseHandler {
       socketId: socket?.id
     }, error);
 
+    const denial = error.code === CONVERSATION_ACCESS_DENIED_CODE ? conversationAccessDenial(error) : null;
+    const hasClientDetails = denial ? error instanceof SocketClientError
+      : isRoomAuthorityPrepareRefusalCode(error.code) || DELIVERY_ERROR_CODES_WITH_DETAILS.has(error.code);
+    let details = hasClientDetails ? error.details ?? null : null;
+    if (denial) {
+      details = details === null ? { reason: denial.reason } : {
+        ...assertRoomAuthorityPrepareRefusal(details),
+        details: { reason: denial.reason }
+      };
+    }
+
     await sendError(socket, {
       code: typeof error?.code === 'string' && error.code ? error.code : 'E2EE_DELIVERY_ERROR',
-      message: denial ? denial.message : error.message,
+      message: denial ? denial.message : clientSocketErrorMessage(error),
       id: message?.id,
       details
     });

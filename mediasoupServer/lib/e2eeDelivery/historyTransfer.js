@@ -1,3 +1,4 @@
+import { SocketClientError } from '../SocketClientError.js';
 import {
   CONVERSATION_ACCESS_DENIED_CODE,
   HISTORY_TRANSFER_MAX_CHUNK_CIPHERTEXT_BYTES,
@@ -114,7 +115,7 @@ async function requireHistoryTransferDevice(trx, access, { roomId, deviceId }) {
 function requireRetainedHistoryTransferRange(access, request) {
   if (access.reason !== 'retained_history') return;
   if (request.end_event_id === null || Number(request.end_event_id) > access.retainedHistoryEndEventId) {
-    throw createCodedError(CONVERSATION_ACCESS_DENIED_CODE, 'This transfer extends beyond room removal.');
+    throw new SocketClientError(CONVERSATION_ACCESS_DENIED_CODE, 'This transfer extends beyond room removal.');
   }
 }
 

@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import { BaseHandler } from '../base/BaseHandler.js';
 import { logAudit } from '../../auditLogger.js';
 import { allRooms } from '../../mediasoup/roomManager.js';
@@ -23,7 +24,7 @@ export default class CloseConsumerHandler extends BaseHandler {
         await super.validateMessage(message, context);
         const { consumerId } = assertExactSocketData(message, 'closeConsumer', ['consumerId']);
         if (typeof consumerId !== 'string' || !consumerId || consumerId.trim() !== consumerId || consumerId.length > 256) {
-            throw Object.assign(new Error('consumerId must be a canonical identifier'), { code: 'BAD_REQUEST' });
+            throw new SocketClientError('BAD_REQUEST', 'consumerId must be a canonical identifier');
         }
     }
 

@@ -3,6 +3,7 @@ import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
 import Logger from '../../Logger.js';
 import { allRooms } from '../../mediasoup/roomManager.js';
 import { getPeerUser } from '../../mediasoup/peerManager.js';
+import { UNEXPECTED_SOCKET_ERROR_MESSAGE } from '../base/expectedErrors.js';
 import { sendError } from '../../socketMessageUtils.js';
 import { evaluateRoomAccess } from '../../conversationAccessService.js';
 
@@ -131,7 +132,7 @@ export class GetActiveScreenSharesHandler extends BaseHandler {
             
         } catch (error) {
             logger.error('Error getting active screen shares:', error);
-            throw new Error(`Failed to retrieve active screen shares: ${error.message}`);
+            throw error;
         }
     }
 
@@ -146,7 +147,7 @@ export class GetActiveScreenSharesHandler extends BaseHandler {
         
         await sendError(socket, {
             code: 'INTERNAL_ERROR',
-            message: error.message,
+            message: UNEXPECTED_SOCKET_ERROR_MESSAGE,
             id: message?.id
         });
     }

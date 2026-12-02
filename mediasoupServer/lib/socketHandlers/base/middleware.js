@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import Logger from '../../Logger.js';
 import { createPermissionChecker } from '../../rbac.js';
 import { sendError } from '../../socketMessageUtils.js';
@@ -141,8 +142,7 @@ export async function permissionMiddleware(context, next) {
                 message: errorMessage,
                 id: message?.id
             });
-            const err = new Error(errorMessage);
-            err.code = handler.permissionDeniedCode;
+            const err = new SocketClientError(handler.permissionDeniedCode, errorMessage);
             err.handled = true;
             throw err;
         }

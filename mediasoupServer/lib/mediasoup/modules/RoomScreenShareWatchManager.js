@@ -1,3 +1,4 @@
+import { SocketClientError } from '../../SocketClientError.js';
 import { projectPublicProducerAppData } from '../../../../shared/mediaProduceContract.mjs';
 import { createMediaOperationRefusal } from '../../../../shared/mediaOperationRefusalContract.mjs';
 import { randomUUID } from 'node:crypto';
@@ -22,16 +23,15 @@ const logger = new Logger('RoomScreenShareWatchManager');
 const WATCH_TARGET_RETIRED = Symbol('watch-target-retired');
 const WATCH_ATTEMPT_RETIRED = Symbol('watch-attempt-retired');
 
-export class WatchRoomRetiredError extends Error {
+export class WatchRoomRetiredError extends SocketClientError {
     constructor(owner) {
-        super('Watch room retired');
-        this.code = 'WATCH_CONNECTION_RETIRED';
+        super('WATCH_CONNECTION_RETIRED', 'Watch room retired');
         Object.defineProperty(this, 'owner', { value: owner });
     }
 }
 
 function watchError(code, message, cause) {
-    return Object.assign(new Error(message, cause ? { cause } : undefined), { code });
+    return new SocketClientError(code, message, cause === undefined ? undefined : { cause });
 }
 
 function onlyReported(error, reported) {
@@ -1015,9 +1015,7 @@ export class RoomScreenShareWatchManager {
             const maxGhostPeersPerSocket = await getRuntimeConfigValue('rateLimit.ws.screenShare.watch.maxConcurrentPerSocket', 100);
             await this._assertWatchAccess(attempt);
             if ((socketGhostPeers?.size || 0) >= maxGhostPeersPerSocket) {
-                const error = new Error(`Cannot watch more than ${maxGhostPeersPerSocket} concurrent screen shares per connection`);
-                error.code = 'RATE_LIMIT_EXCEEDED';
-                throw error;
+                throw watchError('RATE_LIMIT_EXCEEDED', `Cannot watch more than ${maxGhostPeersPerSocket} concurrent screen shares per connection`);
             }
         }
 

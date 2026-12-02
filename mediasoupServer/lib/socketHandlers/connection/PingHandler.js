@@ -1,4 +1,6 @@
 import { BaseHandler } from '../base/BaseHandler.js';
+import { SocketClientError } from '../../SocketClientError.js';
+import { UNEXPECTED_SOCKET_ERROR_MESSAGE } from '../base/expectedErrors.js';
 import Logger from '../../Logger.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../rateLimitPolicies.js';
 
@@ -40,26 +42,26 @@ export class PingHandler extends BaseHandler {
         
         // Ping messages can have optional data
         if (message.data && typeof message.data !== 'object') {
-            throw new Error('Ping message data must be an object if provided');
+            throw new SocketClientError('PING_ERROR', 'Ping failed: Ping message data must be an object if provided');
         }
         
         // Validate timestamp if provided (for latency measurement)
         if (message.data?.timestamp) {
             const timestamp = message.data.timestamp;
             if (typeof timestamp !== 'number' || timestamp < 0) {
-                throw new Error('Invalid timestamp in ping message');
+                throw new SocketClientError('PING_ERROR', 'Ping failed: Invalid timestamp in ping message');
             }
             
              const now = Date.now();
             const maxAge = 60000; // 60 seconds
             if (Math.abs(now - timestamp) > maxAge) {
-                throw new Error('Ping timestamp too old or invalid');
+                throw new SocketClientError('PING_ERROR', 'Ping failed: Ping timestamp too old or invalid');
             }
         }
         
         // Validate custom ping ID if provided
         if (message.data?.pingId && typeof message.data.pingId !== 'string') {
-            throw new Error('Ping ID must be a string if provided');
+            throw new SocketClientError('PING_ERROR', 'Ping failed: Ping ID must be a string if provided');
         }
     }
     
@@ -136,8 +138,9 @@ export class PingHandler extends BaseHandler {
      * @param {Error} error - The error that occurred
      */
     async handleError(socket, message, context, error) {
-        logger.warn('Ping handler error', {
+        logger.error('Ping handler error', {
             error: error.message,
+            stack: error.stack,
             requestId: context.requestId,
             socketId: socket.id,
             messageId: message?.id
@@ -146,7 +149,7 @@ export class PingHandler extends BaseHandler {
         // Send specific ping error response
         await this.sendError(socket, {
             code: 'PING_ERROR',
-            message: `Ping failed: ${error.message}`,
+            message: error instanceof SocketClientError ? error.message : UNEXPECTED_SOCKET_ERROR_MESSAGE,
             id: message?.id
         });
     }
