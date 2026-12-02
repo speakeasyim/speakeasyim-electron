@@ -190,6 +190,9 @@ export class AppUpdateController {
     }
 
     _getApplyFailurePresentation(state) {
+        if (state?.lastEvent === 'apply-windows-signature-failed') {
+            return { status: 'Update not installed', guidance: state.lastError };
+        }
         if (!APPLY_FAILURE_EVENTS.has(state?.lastEvent)) {
             return null;
         }

@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const { EventEmitter } = require('events');
 const { compare: compareVersions } = require('semver');
+const { verifyWindowsCodeSignature } = require('./WindowsCodeSignature');
 const { createUpdateArtifactAuthenticator, verifyArtifactFile, hashFileSha512Sync, RELEASE_KEY_PIN_PREFERENCE_KEY, FEED_HOST_PIN_PREFERENCE_KEY, UPDATE_AUTHENTICITY_SCHEMA_VERSION } = require('./UpdateArtifactAuthenticity');
 
 const DEFAULT_AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -212,6 +213,7 @@ function createSpeakeasyNsisUpdaterClass(NsisUpdater, resolveElectronShell, reso
     return class SpeakeasyNsisUpdater extends NsisUpdater {
         constructor(updaterOptions) {
             super(null);
+            this.verifyUpdateCodeSignature = verifyWindowsCodeSignature;
             this.httpExecutor = createHttpExecutor(this);
             this.setFeedURL(updaterOptions);
         }
@@ -223,6 +225,9 @@ function createSpeakeasyNsisUpdaterClass(NsisUpdater, resolveElectronShell, reso
             if (!policy) return 'Update authenticity manifest was not verified before download';
             if (policy.policy === 'none') {
                 return null;
+            }
+            if (policy.policy !== 'required') {
+                return 'Installation blocked. The update has an unsupported Windows signature policy. Contact the release publisher for a corrected update.';
             }
             return this.verifyUpdateCodeSignature(policy.publisherNames, tempUpdateFile);
         }
@@ -695,6 +700,7 @@ class DesktopAutoUpdateService {
         if (apply.outcome !== 'failed') {
             throw new Error(`Unknown update apply outcome: ${apply.outcome}`);
         }
+        if (this.state.lastEvent === 'apply-windows-signature-failed') return apply.error;
         return this.state.updateDownloaded && this.state.downloadedVersion === version
             ? APPLY_FAILURE_KEPT_DIALOG_GUIDANCE
             : APPLY_FAILURE_REMOVED_DIALOG_GUIDANCE;
@@ -1163,6 +1169,17 @@ class DesktopAutoUpdateService {
             const refusal = this._getApplyRefusal(record, version, updater);
             if (refusal) {
                 return createApplyOutcome('refused', refusal);
+            }
+            const policy = record.manifest.windowsSignature;
+            if (policy?.policy === 'required') {
+                const failure = await updater.verifyUpdateCodeSignature(policy.publisherNames, record.artifact.filePath);
+                const signatureCheckRefusal = this._getApplyRefusal(record, version, updater);
+                if (signatureCheckRefusal) return createApplyOutcome('refused', signatureCheckRefusal);
+                if (failure !== null) {
+                    this._setState({ lastEvent: 'apply-windows-signature-failed', lastError: failure });
+                    this._emitTelemetry('apply-windows-signature-failed', { trigger, message: failure });
+                    return createApplyOutcome('failed', failure);
+                }
             }
             const result = await updater.installVerifiedUpdate({
                 artifact: record.artifact,
