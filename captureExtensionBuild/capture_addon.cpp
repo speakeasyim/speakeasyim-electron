@@ -36,6 +36,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
         void* retirementEnvironment = SimpleCapture::CreateRetirementEnvironment(env);
 
         exports.Set("listWindows", Napi::Function::New(env, WindowList::ListWindows));
+        exports.Set("getWindowThumbnail", Napi::Function::New(env, WindowList::GetWindowThumbnail));
         exports.Set("listMonitors", Napi::Function::New(env, MonitorList::ListMonitors));
 
         exports.Set("captureSetup", Napi::Function::New(env, SimpleCapture::CaptureSetup, "captureSetup", retirementEnvironment));

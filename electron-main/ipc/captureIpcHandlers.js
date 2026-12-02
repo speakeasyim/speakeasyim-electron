@@ -157,6 +157,75 @@ function createCaptureIpcHandlers({
         throw new Error('[createCaptureIpcHandlers] missing dependency: log');
     }
 
+    async function captureWindowPreviews(sources, addonWindowsByHandle, thumbnailSize, proc) {
+        const identity = collectAppScreenShareSourceIdentity();
+        const pending = sources.values();
+        async function captureNextWindows() {
+            for (const source of pending) {
+                const windowInfo = addonWindowsByHandle.get(parseDesktopSourceWindowHandle(source.id));
+                if (!windowInfo || windowInfo.isMinimized
+                    || !Number.isSafeInteger(windowInfo.pid) || windowInfo.pid <= 0
+                    || isAppScreenShareWindowSource(windowInfo, source.name, identity)
+                    || isUnsupportedScreenShareWindowSource(windowInfo, source.name)) {
+                    continue;
+                }
+
+                const result = await sendCaptureUtilityRequest(proc, 'getWindowThumbnail', {
+                    handle: windowInfo.handle, pid: windowInfo.pid, thumbnailSize
+                }, 3000);
+                if (!result.success) {
+                    log.warn('[Capture] Window preview unavailable:', result.error);
+                } else if ((result.payload instanceof Uint8Array || Buffer.isBuffer(result.payload)) && result.payload.byteLength > 0) {
+                    source.thumbnail = `data:image/png;base64,${Buffer.from(result.payload).toString('base64')}`;
+                }
+            }
+        }
+        const workerCount = Math.min(2, sources.length);
+        await Promise.all(Array.from({ length: workerCount }, captureNextWindows));
+    }
+
+    async function readDesktopSources({ types, thumbnailSize }, proc) {
+        const { desktopCapturer } = require('electron');
+        const win32Windows = process.platform === 'win32' && types.includes('window');
+        const enumerate = async (sourceTypes, size) => {
+            const sources = await desktopCapturer.getSources({
+                types: sourceTypes,
+                thumbnailSize: size,
+                fetchWindowIcons: win32Windows && sourceTypes.includes('window')
+            }).catch((reason) => {
+                throw Object.assign(new Error(`Desktop source enumeration failed: ${reason}`), { code: 'DESKTOP_SOURCES_UNAVAILABLE' });
+            });
+            return sources.map(source => ({
+                ...source, thumbnail: nativeImageToDataUrl(source.thumbnail), appIcon: nativeImageToDataUrl(source.appIcon)
+            }));
+        };
+
+        const addonWindowsByHandle = new Map();
+        if (!win32Windows) {
+            return { sources: await enumerate(types, thumbnailSize), addonWindowsByHandle };
+        }
+
+        // Electron's shared thumbnail deadline can expire while one protected window waits for a frame.
+        const [windows, screens, listed] = await Promise.all([
+            enumerate(['window'], { width: 0, height: 0 }),
+            types.includes('screen') ? enumerate(['screen'], thumbnailSize) : [],
+            sendCaptureUtilityRequest(proc, 'listWindows')
+        ]);
+        if (!listed.success) throw new Error(listed.error);
+        if (!Array.isArray(listed.payload)) throw new Error('Native window enumeration payload must be an array');
+        for (const entry of listed.payload) {
+            const windowInfo = normalizeWin32AddonWindow(entry);
+            if (addonWindowsByHandle.has(windowInfo.handle)) {
+                throw new Error(`Native window enumeration returned duplicate handle ${windowInfo.handle}`);
+            }
+            addonWindowsByHandle.set(windowInfo.handle, windowInfo);
+        }
+        if (thumbnailSize.width > 0) {
+            await captureWindowPreviews(windows, addonWindowsByHandle, thumbnailSize, proc);
+        }
+        return { sources: [...windows, ...screens], addonWindowsByHandle };
+    }
+
     ipcMain.handle('list-windows', async (event) => {
         // Security: Validate sender origin
         if (!validateSender(event.senderFrame, 'list-windows')) {
@@ -195,8 +264,6 @@ function createCaptureIpcHandlers({
         }
     });
 
-    // Get desktop sources with thumbnails - hybrid approach using Electron's desktopCapturer
-    // for thumbnails while matching to C++ addon handles for actual capture
     ipcMain.handle('get-desktop-sources-with-thumbnails', async (event, options = {}) => {
         // Security: Validate sender origin
         if (!validateSender(event.senderFrame, 'get-desktop-sources-with-thumbnails')) {
@@ -269,7 +336,7 @@ function createCaptureIpcHandlers({
                 };
             }
 
-            const { desktopCapturer, screen } = require('electron');
+            const { screen } = require('electron');
             const isWin32WindowSourceRequest = nativeCaptureBackend === 'win32' && wantsWindows;
             const normalizeElectronDisplayId = (value, fieldName) => {
                 if (typeof value === 'number') {
@@ -287,19 +354,8 @@ function createCaptureIpcHandlers({
                 throw new Error(`${fieldName} must be a nonempty decimal display ID`);
             };
 
-            // Get sources and displays from Electron so the renderer can compare them
-            const desktopSourceOptions = {
-                types: requestedTypes,
-                thumbnailSize: validatedOptions.thumbnailSize
-            };
-            if (isWin32WindowSourceRequest) {
-                desktopSourceOptions.fetchWindowIcons = true;
-            }
-            const sources = await desktopCapturer.getSources(desktopSourceOptions).catch((reason) => {
-                const error = new Error(`Desktop source enumeration failed: ${reason}`);
-                error.code = 'DESKTOP_SOURCES_UNAVAILABLE';
-                throw error;
-            });
+            const proc = nativeCaptureBackend === 'win32' ? await ensureCaptureUtilityProcess() : null;
+            const { sources, addonWindowsByHandle } = await readDesktopSources(validatedOptions, proc);
             const electronDisplays = (wantsScreens || isWin32WindowSourceRequest)
                 ? screen.getAllDisplays().map((display) => ({
                     id: display.id,
@@ -327,54 +383,15 @@ function createCaptureIpcHandlers({
                 }
                 electronDisplaysById.set(displayId, display);
             }
-            // Get C++ addon handles for matching
-            let addonWindows = [];
             let addonMonitors = [];
-
-            const useNativeSourceHandles = process.platform === 'win32';
-            const proc = useNativeSourceHandles && (wantsWindows || wantsScreens) ? await ensureCaptureUtilityProcess() : null;
-            if (proc && (wantsWindows || wantsScreens)) {
-                const windowsPromise = isWin32WindowSourceRequest
-                    ? sendCaptureUtilityRequest(proc, 'listWindows', {}, 15000).then((res) => {
-                        if (!res.success) {
-                            throw new Error(res.error);
-                        }
-                        if (!Array.isArray(res.payload)) {
-                            throw new Error('Native window enumeration payload must be an array');
-                        }
-                        return res.payload;
-                    })
-                    : Promise.resolve([]);
-
-                // Get monitors from addon
-                const monitorsPromise = (wantsScreens || isWin32WindowSourceRequest)
-                    ? sendCaptureUtilityRequest(proc, 'listMonitors', {}, 2000)
-                        .then((res) => {
-                            if (!res.success) {
-                                throw new Error(res.error);
-                            }
-                            if (!Array.isArray(res.payload)) {
-                                throw new Error('Native monitor enumeration payload must be an array');
-                            }
-                            return res.payload;
-                        })
-                    : Promise.resolve([]);
-
-                [addonWindows, addonMonitors] = await Promise.all([windowsPromise, monitorsPromise]);
+            if (proc) {
+                const result = await sendCaptureUtilityRequest(proc, 'listMonitors', {}, 2000);
+                if (!result.success) throw new Error(result.error);
+                if (!Array.isArray(result.payload)) throw new Error('Native monitor enumeration payload must be an array');
+                addonMonitors = result.payload;
             }
-            const addonWindowsByHandle = new Map();
-            const orderedAddonWindows = [];
             const addonMonitorsByHandle = new Map();
             const addonMonitorsByElectronDisplayId = new Map();
-            for (const windowInfo of addonWindows) {
-                const normalizedWindowInfo = normalizeWin32AddonWindow(windowInfo);
-                const { handle } = normalizedWindowInfo;
-                if (addonWindowsByHandle.has(handle)) {
-                    throw new Error(`Native window enumeration returned duplicate handle ${handle}`);
-                }
-                addonWindowsByHandle.set(handle, normalizedWindowInfo);
-                orderedAddonWindows.push(normalizedWindowInfo);
-            }
             for (const monitorInfo of addonMonitors) {
                 const normalizedMonitorInfo = normalizeWin32AddonMonitor(monitorInfo);
                 if (normalizedMonitorInfo === null) {
@@ -441,9 +458,8 @@ function createCaptureIpcHandlers({
                 }
 
                 const isMinimized = windowInfo.isMinimized === true;
-                const appIcon = nativeImageToDataUrl(electronSource?.appIcon);
-                const electronThumbnail = nativeImageToDataUrl(electronSource?.thumbnail);
-                const thumbnail = electronThumbnail || appIcon;
+                const appIcon = electronSource?.appIcon ?? null;
+                const thumbnail = electronSource?.thumbnail ?? appIcon;
 
                 return {
                     id: `window:${handle}:native-addon`,
@@ -465,8 +481,7 @@ function createCaptureIpcHandlers({
             };
 
             const win32WindowSources = isWin32WindowSourceRequest
-                ? orderedAddonWindows
-                    .map((windowInfo) => createWin32WindowSource(windowInfo))
+                ? Array.from(addonWindowsByHandle.values(), createWin32WindowSource)
                     .filter((source) => source !== null)
                 : [];
 
@@ -596,8 +611,8 @@ function createCaptureIpcHandlers({
                 const isMinimized = matchedAddonWindow?.isMinimized === true;
 
                 // For minimized windows with blank thumbnails, use app icon as fallback
-                const appIcon = nativeImageToDataUrl(src.appIcon);
-                const thumbnail = nativeImageToDataUrl(src.thumbnail) || appIcon;
+                const appIcon = src.appIcon;
+                const thumbnail = src.thumbnail ?? appIcon;
 
                 return {
                     id: src.id,
@@ -692,16 +707,10 @@ function createCaptureIpcHandlers({
             if (thumbnailSize.width === 0) {
                 throw new Error('desktop source thumbnail request needs a non-empty thumbnailSize');
             }
-            const { desktopCapturer } = require('electron');
             const isWin32 = process.platform === 'win32';
             const startedAt = Date.now();
-            const sources = await desktopCapturer.getSources({
-                types,
-                thumbnailSize,
-                fetchWindowIcons: isWin32 && types.includes('window')
-            }).catch((reason) => {
-                throw Object.assign(new Error(`Desktop source enumeration failed: ${reason}`), { code: 'DESKTOP_SOURCES_UNAVAILABLE' });
-            });
+            const proc = isWin32 && types.includes('window') ? await ensureCaptureUtilityProcess() : null;
+            const { sources } = await readDesktopSources({ types, thumbnailSize }, proc);
             const thumbnails = [];
             let emptyWindowThumbnails = 0;
             for (const src of sources) {
@@ -711,11 +720,11 @@ function createCaptureIpcHandlers({
                 if (id === null) {
                     continue;
                 }
-                const thumbnail = nativeImageToDataUrl(src.thumbnail);
+                const thumbnail = src.thumbnail;
                 if (isWindow && !thumbnail) {
                     emptyWindowThumbnails += 1;
                 }
-                const preview = thumbnail || nativeImageToDataUrl(src.appIcon);
+                const preview = thumbnail ?? src.appIcon;
                 if (preview) {
                     thumbnails.push({ id, thumbnail: preview });
                 }

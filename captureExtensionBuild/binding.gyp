@@ -14,6 +14,7 @@
         "CaptureOutputSizing.cpp",
         "CaptureSetupParser.cpp",
         "WindowList.cpp",
+        "WindowThumbnail.cpp",
         "MonitorList.cpp",
         "util.h",
         "debug_log.cpp",
