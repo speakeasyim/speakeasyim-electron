@@ -7,7 +7,7 @@ import { parseBetterAuthId } from '../../../shared/idFamilyContract.mjs';
 // serving, and server metadata/icon branding with realtime broadcast.
 // Registered by the parent apiRoutes plugin with no prefix (inherits /api).
 import { requireAuth } from '../../lib/authMiddleware.js';
-import { requireAdminPanelAccess } from '../../lib/middleware/adminAuth.js';
+import { canManageSettings, requireSettingsManagementAccess } from '../../lib/middleware/adminAuth.js';
 import { logEvent } from '../../lib/auditDb.js';
 import userProfilesDb from '../../lib/userProfilesDb.js';
 import { allRooms } from '../../lib/mediasoup/roomManager.js';
@@ -742,6 +742,7 @@ export function buildProfileAndBrandingRoutes({ requireAuthHandler = requireAuth
             const metadata = await resolveServerMetadata(featureEnabled);
             reply.send({
                 enabled: featureEnabled,
+                canManage: await canManageSettings(request.user.id),
                 server: metadata
             });
         } catch (error) {
@@ -754,7 +755,7 @@ export function buildProfileAndBrandingRoutes({ requireAuthHandler = requireAuth
     });
 
     fastify.post('/server/icon', {
-        preHandler: [requireAuthHandler, requireAdminPanelAccess, assetWriteRateLimitPreHandler]
+        preHandler: [requireAuthHandler, requireSettingsManagementAccess, assetWriteRateLimitPreHandler]
     }, async (request, reply) => {
         const serverIconService = await loadServerIconService();
         const {
@@ -855,7 +856,7 @@ export function buildProfileAndBrandingRoutes({ requireAuthHandler = requireAuth
     });
 
     fastify.delete('/server/icon', {
-        preHandler: [requireAuthHandler, requireAdminPanelAccess, assetWriteRateLimitPreHandler]
+        preHandler: [requireAuthHandler, requireSettingsManagementAccess, assetWriteRateLimitPreHandler]
     }, async (request, reply) => {
         try {
             const { isServerIconFeatureEnabled, removeServerIcon, toServerIconMetadata } = await loadServerIconService();

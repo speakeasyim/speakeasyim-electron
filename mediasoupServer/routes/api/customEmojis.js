@@ -8,7 +8,6 @@ import { parseSequenceIdText } from '../../../shared/idFamilyContract.mjs';
 // (inherits /api).
 import { requireAuth } from '../../lib/authMiddleware.js';
 import { createPermissionChecker } from '../../lib/rbac.js';
-import { hasElevatedAdminAccess } from '../../lib/middleware/adminAuth.js';
 import { logEvent } from '../../lib/auditDb.js';
 import { RATE_LIMIT_POLICY_IDS } from '../../lib/rateLimitPolicies.js';
 import { createHttpRateLimitPreHandler } from '../../lib/rateLimitService.js';
@@ -26,6 +25,14 @@ export function buildCustomEmojiRoutes({ requireAuthHandler = requireAuth } = {}
     const assetWriteRateLimitPreHandler = createHttpRateLimitPreHandler(
         RATE_LIMIT_POLICY_IDS.HTTP_ASSET_WRITE
     );
+
+    const canManageEmojis = (userId) => permChecker.can(userId, 'chat.customEmoji.manage');
+    const requireEmojiManagementAccess = async (request, reply) => {
+        if (!await canManageEmojis(request.user.id)) {
+            return reply.code(403).send({ error: 'Forbidden' });
+        }
+    };
+    const writePreHandlers = [requireAuthHandler, requireEmojiManagementAccess, assetWriteRateLimitPreHandler];
 
     const customEmojiFileExtension = (mimeType) => {
         switch (String(mimeType || '').toLowerCase()) {
@@ -107,13 +114,11 @@ export function buildCustomEmojiRoutes({ requireAuthHandler = requireAuth } = {}
                 listCustomEmojis,
                 toCustomEmojiResponse
             } = customEmojiService;
-            const [featureEnabled, policy, isAdmin, hasEmojiPerm] = await Promise.all([
+            const [featureEnabled, policy, canManage] = await Promise.all([
                 isCustomEmojiFeatureEnabled(),
                 getCustomEmojiPolicy(),
-                hasElevatedAdminAccess(request.user.id, request.user),
-                permChecker.can(request.user.id, 'chat.customEmoji.manage')
+                canManageEmojis(request.user.id)
             ]);
-            const canManage = isAdmin || hasEmojiPerm;
             const emojis = featureEnabled ? await listCustomEmojis() : [];
 
             const serialized = emojis.map(toCustomEmojiResponse);
@@ -212,13 +217,7 @@ export function buildCustomEmojiRoutes({ requireAuthHandler = requireAuth } = {}
     });
 
     fastify.post('/custom-emojis', {
-        preHandler: [requireAuthHandler, assetWriteRateLimitPreHandler, async (req, rep) => {
-            const canManage = await permChecker.can(req.user.id, 'chat.customEmoji.manage');
-            const isAdmin = await hasElevatedAdminAccess(req.user.id, req.user);
-            if (!canManage && !isAdmin) {
-                return rep.code(403).send({ error: 'Forbidden' });
-            }
-        }]
+        preHandler: writePreHandlers
     }, async (request, reply) => {
         const customEmojiService = await loadCustomEmojiService();
         const {
@@ -328,13 +327,7 @@ export function buildCustomEmojiRoutes({ requireAuthHandler = requireAuth } = {}
 
     fastify.patch('/custom-emojis/:emojiId', {
         preValidation: httpIdValidation({ 'params.emojiId': parseSequenceIdText }),
-        preHandler: [requireAuthHandler, assetWriteRateLimitPreHandler, async (req, rep) => {
-            const canManage = await permChecker.can(req.user.id, 'chat.customEmoji.manage');
-            const isAdmin = await hasElevatedAdminAccess(req.user.id, req.user);
-            if (!canManage && !isAdmin) {
-                return rep.code(403).send({ error: 'Forbidden' });
-            }
-        }]
+        preHandler: writePreHandlers
     }, async (request, reply) => {
         const customEmojiService = await loadCustomEmojiService();
         const {
@@ -408,11 +401,7 @@ export function buildCustomEmojiRoutes({ requireAuthHandler = requireAuth } = {}
 
     fastify.post('/custom-emojis/:emojiId/restore', {
         preValidation: httpIdValidation({ 'params.emojiId': parseSequenceIdText }),
-        preHandler: [requireAuthHandler, assetWriteRateLimitPreHandler, async (req, rep) => {
-            const canManage = await permChecker.can(req.user.id, 'chat.customEmoji.manage');
-            const isAdmin = await hasElevatedAdminAccess(req.user.id, req.user);
-            if (!canManage && !isAdmin) return rep.code(403).send({ error: 'Forbidden' });
-        }]
+        preHandler: writePreHandlers
     }, async (request, reply) => {
         try {
             const { restoreCustomEmoji, getCustomEmojiPolicy, toCustomEmojiResponse, normalizeCustomEmojiId, isCustomEmojiFeatureEnabled } = await loadCustomEmojiService();
@@ -436,13 +425,7 @@ export function buildCustomEmojiRoutes({ requireAuthHandler = requireAuth } = {}
 
     fastify.delete('/custom-emojis/:emojiId', {
         preValidation: httpIdValidation({ 'params.emojiId': parseSequenceIdText }),
-        preHandler: [requireAuthHandler, assetWriteRateLimitPreHandler, async (req, rep) => {
-            const canManage = await permChecker.can(req.user.id, 'chat.customEmoji.manage');
-            const isAdmin = await hasElevatedAdminAccess(req.user.id, req.user);
-            if (!canManage && !isAdmin) {
-                return rep.code(403).send({ error: 'Forbidden' });
-            }
-        }]
+        preHandler: writePreHandlers
     }, async (request, reply) => {
         const customEmojiService = await loadCustomEmojiService();
         const {
