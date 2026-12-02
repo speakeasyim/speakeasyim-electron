@@ -14,6 +14,9 @@ import {
 } from './windowsServiceWrapper.js';
 import {
   ensureWindowsAcmeBundle,
+  verifyWindowsAcmeExecutableDigest,
+  stageWindowsAcmeBundle,
+  DEFAULT_WINDOWS_ACME_RELATIVE_PATH,
   DEFAULT_WIN_ACME_RELATIVE_PATH
 } from './windowsAcmeClient.js';
 
@@ -317,7 +320,7 @@ export function validateStagedPayloadLayout(stageRoot, platform = process.platfo
     requiredPaths.push(path.join('app', DEFAULT_WINSW_RELATIVE_PATH));
     requiredPaths.push(path.join('app', DEFAULT_WINSW_LICENSE_RELATIVE_PATH));
     requiredPaths.push(path.join('app', 'installer', 'self-host', 'windows', 'THIRD_PARTY_NOTICES.md'));
-    requiredPaths.push(path.join('app', DEFAULT_WIN_ACME_RELATIVE_PATH, 'wacs.exe'));
+    requiredPaths.push(path.join('app', DEFAULT_WINDOWS_ACME_RELATIVE_PATH));
   } else {
     requiredPaths.push(path.join(
       'app', 'mediasoupServer', 'node_modules', 'mediasoup', 'worker', 'out', 'Release',
@@ -886,6 +889,9 @@ export function stageSelfHostedPayload(options = {}) {
     });
     removeOwnedStageDirectory(installRoot, repoRoot);
   } else {
+    if (platform === 'windows') {
+      verifyWindowsAcmeExecutableDigest(path.join(installRoot, 'app', DEFAULT_WINDOWS_ACME_RELATIVE_PATH));
+    }
     emitStageProgress(options, {
       action: 'reuse-install-root',
       installRoot
@@ -967,12 +973,7 @@ export function stageSelfHostedPayload(options = {}) {
     );
   }
   if (windowsAcmeClient) {
-    const windowsAcmeTargetPath = path.join(installRoot, 'app', windowsAcmeClient.relativePath);
-    fs.mkdirSync(path.dirname(windowsAcmeTargetPath), { recursive: true });
-    fs.cpSync(windowsAcmeClient.sourceRoot, windowsAcmeTargetPath, {
-      recursive: true,
-      force: true
-    });
+    stageWindowsAcmeBundle(windowsAcmeClient, path.join(installRoot, 'app'));
   }
   if (platform !== 'windows') {
     ensureExecutableMode(bundledNodeTargetPath);
