@@ -30,11 +30,9 @@ export function createConversationPollComposerEventOwner(options = {}) {
             throw new Error(`[ClientV2] createConversationPollComposerEventOwner browserRuntime requires ${methodName}()`);
         }
     }
-    const getActiveRoomId = typeof options.getActiveRoomId === 'function'
-        ? options.getActiveRoomId
-        : null;
-    if (!getActiveRoomId) {
-        throw new Error('[ClientV2] createConversationPollComposerEventOwner requires getActiveRoomId');
+    const getState = options.getState;
+    if (typeof getState !== 'function') {
+        throw new Error('[ClientV2] createConversationPollComposerEventOwner requires getState');
     }
     const createPoll = typeof options.createPoll === 'function'
         ? options.createPoll
@@ -44,14 +42,43 @@ export function createConversationPollComposerEventOwner(options = {}) {
     }
 
     let started = false;
+    let activeDraft = null;
 
     function getPollModalElements() {
         return {
             modal: browserRuntime.getElementById('chatPollModal'),
             question: browserRuntime.getElementById('chatPollQuestion'),
             options: browserRuntime.getElementById('chatPollOptions'),
-            status: browserRuntime.getElementById('chatPollStatus')
+            status: browserRuntime.getElementById('chatPollStatus'),
+            submit: browserRuntime.getElementById('btn_createChatPoll')
         };
+    }
+
+    function isCurrentDraft(draft) {
+        if (activeDraft !== draft) return false;
+        const state = getState();
+        return draft.roomId === state.conversations.activeRoomId
+            && draft.profileId === state.serverProfiles.activeProfileId
+            && draft.userId === state.session.currentUser?.id
+            && draft.generation === state.bootstrap.remoteResetCount;
+    }
+
+    function discardIfContextChanged() {
+        if (activeDraft && !isCurrentDraft(activeDraft)) discardDraft();
+    }
+
+    function setFormLocked(elements, locked) {
+        if (elements.question) elements.question.readOnly = locked;
+        if (elements.options) elements.options.readOnly = locked;
+        if (elements.submit) elements.submit.disabled = locked;
+    }
+
+    function handlePollComposerKeydown(event) {
+        if (activeDraft && event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            discardDraft();
+        }
     }
 
     function handlePollComposerClick(event) {
@@ -66,20 +93,26 @@ export function createConversationPollComposerEventOwner(options = {}) {
             if (!elements.modal) {
                 return;
             }
-            if (elements.status) {
-                elements.status.textContent = '';
+            discardDraft(elements);
+            const state = getState();
+            activeDraft = {
+                roomId: state.conversations.activeRoomId,
+                profileId: state.serverProfiles.activeProfileId,
+                userId: state.session.currentUser?.id,
+                generation: state.bootstrap.remoteResetCount
+            };
+            if (!activeDraft.roomId || !activeDraft.profileId || !activeDraft.userId) {
+                setFormLocked(elements, true);
+                if (elements.status) elements.status.textContent = 'Open a room before creating a poll.';
             }
             elements.modal.style.display = 'flex';
             elements.question?.focus?.();
             return;
         }
-        if (closest('#btn_cancelChatPoll')) {
+        if (closest('#btn_cancelChatPoll') || target?.id === 'chatPollModal') {
             event.preventDefault();
             event.stopPropagation();
-            const elements = getPollModalElements();
-            if (elements.modal) {
-                elements.modal.style.display = 'none';
-            }
+            discardDraft();
             return;
         }
         if (closest('#btn_createChatPoll')) {
@@ -96,11 +129,10 @@ export function createConversationPollComposerEventOwner(options = {}) {
                 elements.status.textContent = message;
             }
         };
-        const roomId = getActiveRoomId();
-        if (!roomId) {
-            setStatus('Open a room before creating a poll.');
-            return;
-        }
+        discardIfContextChanged();
+        const draft = activeDraft;
+        if (!draft || !elements.submit || elements.submit.disabled) return;
+        const { roomId } = draft;
         const question = normalizeText(elements.question?.value);
         const options = String(elements.options?.value || '')
             .split(/\r?\n/)
@@ -110,10 +142,10 @@ export function createConversationPollComposerEventOwner(options = {}) {
             setStatus('A poll needs a question and at least two options.');
             return;
         }
-        const button = browserRuntime.getElementById('btn_createChatPoll');
-        if (button) button.disabled = true;
+        setFormLocked(elements, true);
         try {
             const result = await createPoll({ roomId, question, options });
+            if (!isCurrentDraft(draft)) return;
             if (result.outcome === 'refused') {
                 setStatus(describeConversationRefusal(result).text);
                 return;
@@ -123,32 +155,24 @@ export function createConversationPollComposerEventOwner(options = {}) {
                 return;
             }
             if (result.status !== 'queued' && result.success !== true) throw new TypeError('Invalid poll command result');
-            if (elements.question) {
-                elements.question.value = '';
-            }
-            if (elements.options) {
-                elements.options.value = '';
-            }
-            if (elements.modal) {
-                elements.modal.style.display = 'none';
-            }
+            discardDraft(elements);
         } catch (error) {
             const normalized = normalizeError(error);
             console.debug('[ClientV2] Poll modal submit failed', {
                 roomId,
-                question,
                 optionCount: options.length,
                 error: normalized?.message || null,
                 code: normalized?.code || null
             });
-            setStatus(normalized?.message || 'Failed to create poll');
+            if (isCurrentDraft(draft)) setStatus(normalized.message);
         } finally {
-            if (button) button.disabled = false;
+            if (isCurrentDraft(draft)) setFormLocked(elements, false);
         }
     }
 
-    function discardDraft() {
-        const elements = getPollModalElements();
+    function discardDraft(elements = getPollModalElements()) {
+        activeDraft = null;
+        setFormLocked(elements, false);
         if (elements.question) elements.question.value = '';
         if (elements.options) elements.options.value = '';
         if (elements.status) elements.status.textContent = '';
@@ -160,6 +184,7 @@ export function createConversationPollComposerEventOwner(options = {}) {
             return;
         }
         browserRuntime.addDocumentEventListener('click', handlePollComposerClick, true);
+        browserRuntime.addDocumentEventListener('keydown', handlePollComposerKeydown, true);
         started = true;
     }
 
@@ -168,12 +193,15 @@ export function createConversationPollComposerEventOwner(options = {}) {
             return;
         }
         browserRuntime.removeDocumentEventListener('click', handlePollComposerClick, true);
+        browserRuntime.removeDocumentEventListener('keydown', handlePollComposerKeydown, true);
+        discardDraft();
         started = false;
     }
 
     const api = Object.freeze({
         start,
         stop,
+        discardIfContextChanged,
         discardDraft
     });
 
