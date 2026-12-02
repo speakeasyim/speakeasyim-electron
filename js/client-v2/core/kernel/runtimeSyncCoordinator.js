@@ -230,7 +230,7 @@ export function createRuntimeSyncCoordinator(options = {}) {
             },
             users,
             conversations,
-            voice: normalizeRuntimeVoiceState(managers.activeVoiceSession, managers.realtimeSession ? managers.realtimeSession.getRetirements() : []),
+            voice: normalizeRuntimeVoiceState(managers.activeVoiceSession, managers.realtimeSession),
             screenShares: normalizeRuntimeScreenSharesState(
                 managers.captureProviderLifecycleOwner,
                 managers.screenWatchManager

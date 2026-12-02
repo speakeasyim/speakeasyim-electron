@@ -264,6 +264,9 @@ export class RealtimeSession {
                 owner.scope.commit('join-publication', () => {
                     entry.session.sessionLifecycleState = 'active';
                     this._lifecycleState = 'active';
+                    for (const previous of this._entries.values()) {
+                        if (previous !== entry && previous.identity.roomId === entry.identity.roomId) previous.superseded = true;
+                    }
                 });
                 result = this._result(intent, 'applied', entry);
             }
@@ -294,7 +297,7 @@ export class RealtimeSession {
         const requestOwner = `voice-session:${crypto.randomUUID()}`;
         const entry = { identity: Object.freeze({ requestOwner, roomId: config.roomId, connectionGeneration: intent.connectionGeneration }),
             socket: intent.socket, peerId: intent.clientId, session: null, stopLocal: null, collection: intent.collection,
-            owner: null, retirement: null, localCompletion: null, localOutcome: null, mediaStopped: false,
+            owner: null, retirement: null, superseded: false, localCompletion: null, localOutcome: null, mediaStopped: false,
             lateFailures: [], failures: [], listeners: [], resources: new Set(), captureStops: new Set(),
             peerReceipt: { state: 'not-requested', reason: null, failure: null }, peerSettled: false,
             sendClosePeer: this.createPeerCloseSender({ socket: intent.socket, roomId: config.roomId, requestOwner, peerId: intent.clientId }) };
@@ -464,7 +467,11 @@ export class RealtimeSession {
                 failure: entry.peerReceipt.failure && describeOwnerFailure(entry.peerReceipt.failure) }) });
     }
 
-    getRetirements() { return Object.freeze([...this._entries.values()].filter(entry => entry.retirement).map(entry => this._retirementView(entry))); }
+    getRetirements({ includeSuperseded = true } = {}) {
+        return Object.freeze([...this._entries.values()]
+            .filter(entry => entry.retirement && (includeSuperseded || !entry.superseded))
+            .map(entry => this._retirementView(entry)));
+    }
 
     _releaseCompletedSessionGraphs() {
         if (this._transitionRecords.size) return;

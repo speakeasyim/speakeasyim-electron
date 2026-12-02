@@ -83,7 +83,8 @@ const RUNTIME_VOICE_STATE_BY_SESSION_LIFECYCLE = Object.freeze({
     retiring: 'retiring'
 });
 
-function normalizeRuntimeVoiceState(activeVoiceSession, retirements) {
+function normalizeRuntimeVoiceState(activeVoiceSession, realtimeSession) {
+    const retirements = realtimeSession?.getRetirements({ includeSuperseded: false }) ?? [];
     const retirementFaults = retirements.filter(retirement => retirement.local.state === 'failed' || retirement.peerReceipt.state === 'failed');
     const stateManager = activeVoiceSession?.stateManager || null;
     const activeRoomId = normalizeRuntimeString(stateManager?.roomId) || null;
