@@ -12,8 +12,6 @@ const CLIENT_PLATFORM_MANIFEST = Object.freeze({
     arch: 'x64',
     updatePlatformPath: 'win32',
     latestMetadataFile: 'latest.yml',
-    authenticityManifestFile: 'latest-authenticity.json',
-    authenticitySignatureFile: 'latest-authenticity.json.sig',
     installerArtifactKind: 'nsis',
     nativeBinaryFormat: 'pe',
     nativeBinaryBits: 64
@@ -24,8 +22,6 @@ const CLIENT_PLATFORM_MANIFEST = Object.freeze({
     arch: 'x64',
     updatePlatformPath: 'linux-x64',
     latestMetadataFile: 'latest-linux.yml',
-    authenticityManifestFile: 'latest-authenticity.json',
-    authenticitySignatureFile: 'latest-authenticity.json.sig',
     installerArtifactKind: 'appimage-deb-rpm',
     nativeBinaryFormat: 'elf',
     nativeBinaryBits: 64
@@ -105,14 +101,6 @@ function getClientUpdateMetadataFile(platformKey = DEFAULT_CLIENT_PLATFORM_KEY) 
   return getClientPlatformManifest(platformKey).latestMetadataFile;
 }
 
-function getClientUpdateAuthenticityFiles(platformKey = DEFAULT_CLIENT_PLATFORM_KEY) {
-  const manifest = getClientPlatformManifest(platformKey);
-  return Object.freeze({
-    manifestFile: manifest.authenticityManifestFile,
-    signatureFile: manifest.authenticitySignatureFile
-  });
-}
-
 module.exports = {
   CLIENT_PLATFORM_MANIFEST,
   DEFAULT_CLIENT_PLATFORM_KEY,
@@ -120,7 +108,6 @@ module.exports = {
   getClientPlatformManifest,
   getClientPublication,
   getClientUpdateFeedPath,
-  getClientUpdateAuthenticityFiles,
   getClientUpdateMetadataFile,
   getClientUpdatePublishDir,
   normalizeClientPlatformKey,

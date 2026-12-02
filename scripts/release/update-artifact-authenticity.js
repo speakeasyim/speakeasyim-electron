@@ -6,6 +6,7 @@ const { CLIENT_WIRE_COMPATIBILITY_EPOCH } = require('../../js/server/serverWireC
 const fs = require('fs');
 const path = require('path');
 const {
+  updateAuthenticityFileNames,
   UPDATE_AUTHENTICITY_SCHEMA_VERSION,
   validateUpdateTrustDocument,
   isFullPublisherDn,
@@ -17,7 +18,6 @@ const {
 } = require('../../js/updater/UpdateArtifactAuthenticity');
 const {
   createClientArtifactNames,
-  getClientPlatformManifest,
   getClientPublication,
   normalizeClientPlatformKey
 } = require('./client-platform-manifest');
@@ -84,11 +84,8 @@ function getExpectedArtifactFileNames(platformKey, identityKey, version) {
 
 async function createSignedUpdateAuthenticityFiles(options = {}) {
   const platformKey = normalizeClientPlatformKey(options.platformKey);
-  const version = String(options.version || '').trim();
-  if (!version) {
-    throw new Error('Version is required to sign update artifacts');
-  }
-  const platform = getClientPlatformManifest(platformKey);
+  const version = options.version;
+  const { manifestFile, signatureFile } = updateAuthenticityFileNames(version);
   const publication = getClientPublication(platformKey, options.identityKey);
   const publishDir = path.resolve(options.publishDir || publication.publishDir);
   const identity = options.identity || loadUpdateSigningIdentity(options.env || process.env);
@@ -115,21 +112,22 @@ async function createSignedUpdateAuthenticityFiles(options = {}) {
     feedHosts: identity.feedHosts
   };
   const signed = signUpdateAuthenticityManifest(manifest, identity.privateKey);
-  const manifestPath = path.join(publishDir, platform.authenticityManifestFile);
-  const signaturePath = path.join(publishDir, platform.authenticitySignatureFile);
+  const manifestPath = path.join(publishDir, manifestFile);
+  const signaturePath = path.join(publishDir, signatureFile);
   await fs.promises.writeFile(manifestPath, signed.manifestBytes, { flag: 'w', mode: 0o644 });
   await fs.promises.writeFile(signaturePath, signed.signatureBytes, { flag: 'w', mode: 0o644 });
   return Object.freeze({ manifest, manifestPath, signaturePath, publicKeySpkiBase64: identity.publicKeySpkiBase64 });
 }
 
 function verifySignedUpdateAuthenticityFiles(options = {}) {
+  const version = options.version;
   const platformKey = normalizeClientPlatformKey(options.platformKey);
-  const platform = getClientPlatformManifest(platformKey);
+  const { manifestFile, signatureFile } = updateAuthenticityFileNames(version);
   const publication = getClientPublication(platformKey, options.identityKey);
   const publishDir = path.resolve(options.publishDir || publication.publishDir);
   const trust = options.trust || loadUpdatePublicTrust(options.env || process.env);
-  const manifestPath = path.join(publishDir, platform.authenticityManifestFile);
-  const signaturePath = path.join(publishDir, platform.authenticitySignatureFile);
+  const manifestPath = path.join(publishDir, manifestFile);
+  const signaturePath = path.join(publishDir, signatureFile);
   const { manifest, releaseKey } = verifyUpdateAuthenticitySignature({
     manifestBytes: fs.readFileSync(manifestPath),
     signatureBytes: fs.readFileSync(signaturePath),
@@ -139,7 +137,6 @@ function verifySignedUpdateAuthenticityFiles(options = {}) {
   if (JSON.stringify(manifest.releaseKeyChain) !== JSON.stringify(trust.links) ||
       JSON.stringify(releaseKey) !== JSON.stringify(trust.releaseKey)) throw new Error('Signed release chain differs from trust file');
   if (JSON.stringify(manifest.feedHosts) !== JSON.stringify(trust.feedHosts)) throw new Error('Signed feed hosts differ from trust file');
-  const version = String(options.version || manifest.version).trim();
   if (manifest.appId !== publication.updateAppId || manifest.channel !== 'latest' || manifest.platformKey !== platformKey || manifest.version !== version) {
     throw new Error('Signed update authenticity manifest release identity does not match the expected release');
   }

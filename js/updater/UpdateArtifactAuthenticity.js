@@ -40,6 +40,14 @@ function requireNonemptyString(value, label) {
     return value;
 }
 
+function updateAuthenticityFileNames(version) {
+    if (typeof version !== 'string' || !/^[0-9][0-9A-Za-z.+-]*$/.test(version)) {
+        throw new Error('Invalid update version for authenticity files');
+    }
+    const manifestFile = `update-authenticity-${version}.json`;
+    return { manifestFile, signatureFile: `${manifestFile}.sig` };
+}
+
 function validateArtifactFileName(value) {
     const fileName = requireNonemptyString(value, 'artifact.fileName');
     if (fileName === '.' || fileName === '..' || path.basename(fileName) !== fileName || /[\\/\0]/.test(fileName)) {
@@ -484,8 +492,6 @@ function createUpdateArtifactAuthenticator(options) {
     if (typeof fetchFn !== 'function') {
         throw new Error('Update authenticity fetch implementation is unavailable');
     }
-    const manifestFileName = validateArtifactFileName(options.manifestFileName);
-    const signatureFileName = validateArtifactFileName(options.signatureFileName);
 
     async function fetchBytes(url, label) {
         let current = url;
@@ -509,8 +515,9 @@ function createUpdateArtifactAuthenticator(options) {
     }
 
     async function authenticateManifest(input) {
-        const manifestUrl = new URL(manifestFileName, feedUrl);
-        const signatureUrl = new URL(signatureFileName, feedUrl);
+        const { manifestFile, signatureFile } = updateAuthenticityFileNames(input.version);
+        const manifestUrl = new URL(manifestFile, feedUrl);
+        const signatureUrl = new URL(signatureFile, feedUrl);
         if (manifestUrl.origin !== feedUrl.origin || signatureUrl.origin !== feedUrl.origin) {
             throw new Error('Update authenticity sidecar URL escaped the feed origin');
         }
@@ -548,7 +555,7 @@ function createUpdateArtifactAuthenticator(options) {
         }
         if (pin.status === 'damaged') {
             if (releaseKey.epoch <= packagedKey.epoch) {
-                throw new Error('Updates are paused: the saved update signing record is damaged and this release is not vouched for by the recovery key');
+                throw Object.assign(new Error('Updates are paused: the saved update signing record is damaged and this release is not vouched for by the recovery key'), { code: 'release-key-pin-damaged' });
             }
             if (options.replaceDamagedReleaseKeyPin({ row: pin.row, reason: pin.reason, replacement: JSON.stringify(releaseKey) }) !== true) {
                 throw new Error('Release key pin persistence failed');
@@ -692,6 +699,7 @@ function createUpdateArtifactAuthenticator(options) {
 }
 
 module.exports = {
+    updateAuthenticityFileNames,
     validateUpdateTrustDocument,
     FEED_HOST_PIN_PREFERENCE_KEY,
     FEED_HOST_PIN_DAMAGE_REASONS,
