@@ -205,7 +205,7 @@ export default async function downloadRoutes(fastify, options) {
 
         // Check admin permission with error handling
         try {
-            const allowed = await permChecker.can(request.user.id, 'admin.access');
+            const allowed = await permChecker.can(request.user.id, 'system.view_admin_panel');
             if (!allowed) {
                 return reply.code(403).send({ error: 'Forbidden: Admin access required' });
             }
@@ -241,7 +241,7 @@ export default async function downloadRoutes(fastify, options) {
 
         // Check admin permission with error handling
         try {
-            const allowed = await permChecker.can(request.user.id, 'admin.access');
+            const allowed = await permChecker.can(request.user.id, 'system.manage_settings');
             if (!allowed) {
                 return reply.code(403).send({ error: 'Forbidden: Admin access required' });
             }
