@@ -398,12 +398,8 @@ export class WebcamControlManager {
             this.elements.toggleButton.title = hasActiveSession
                 ? (webcamEnabled ? 'Turn camera off' : 'Turn camera on')
                 : (activeVoiceSession?.hiddenRoom === true ? 'Camera is not available in calls' : 'Join a voice room to turn camera on');
-            const iconPath = this.elements.toggleButton.querySelector?.('svg path');
-            if (iconPath) {
-                const cameraPath = 'M16 9H18V7H20V5H22V19H20V17H18V15H16V19H2V5H16V9ZM4 17H14V7H4V17Z';
-                const stopPath = 'M8 7H16V8H17V16H16V17H8V16H7V8H8V7Z';
-                iconPath.setAttribute('d', webcamEnabled ? stopPath : cameraPath);
-            }
+            const icon = this.elements.toggleButton.querySelector?.('svg use');
+            icon?.setAttribute('href', webcamEnabled ? '#icon-stop' : '#icon-camera');
         }
         if (this.elements.status) {
             this.elements.status.textContent = webcamEnabled ? 'Stop' : 'Camera';

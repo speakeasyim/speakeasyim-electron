@@ -746,13 +746,14 @@ export function createChatSupportServices(options) {
             const roomId = service.currentRoomId ? String(service.currentRoomId) : '';
             if (!roomId || !prefsStore) {
                 button.disabled = true;
-                button.textContent = '🔔';
+                button.setAttribute('aria-pressed', 'false');
+                button.title = 'Mute this room';
                 return;
             }
             button.disabled = false;
             const prefs = prefsStore.getRoomPrefs(roomId, 'text');
             const muted = !prefs.new_message.enabled && !prefs.mention.enabled;
-            button.textContent = muted ? '🔕' : '🔔';
+            button.setAttribute('aria-pressed', String(muted));
             button.title = muted ? 'Unmute this room' : 'Mute this room';
         },
         _toggleSoundModal(show) {

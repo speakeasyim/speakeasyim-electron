@@ -40,15 +40,23 @@
 <!-- ============================================ -->
 <!-- App Layout: Logo + Sidebar + Main Content    -->
 <!-- ============================================ -->
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <symbol id="icon-camera" viewBox="0 0 12 12"><path fill="currentColor" fill-rule="evenodd" d="M2 3h6v2h1V4h1V3h1v6h-1V8H9V7H8v2H1V3zm0 1v4h5V4z"/></symbol>
+    <symbol id="icon-stop" viewBox="0 0 12 12"><path fill="currentColor" d="M3 3h6v6H3z"/></symbol>
+    <symbol id="icon-chat" viewBox="0 0 12 12"><path fill="currentColor" fill-rule="evenodd" d="M1 1h10v8H5v1H4v1H2V9H1zm1 1v6h1v2h1V8h6V2z M3 4h1v1H3zm2 0h1v1H5zm2 0h1v1H7z"/></symbol>
+    <symbol id="icon-forum" viewBox="0 0 12 12"><path fill="currentColor" fill-rule="evenodd" d="M3 1h1v2h4V1h1v2h2v1H9v4h2v1H9v2H8V9H4v2H3V9H1V8h2V4H1V3h2zm1 3v4h4V4z"/></symbol>
+    <symbol id="icon-speaker" viewBox="0 0 12 12"><path fill="currentColor" fill-rule="evenodd" d="M1 4h2V3h1V2h1V1h1v10H5v-1H4V9H3V8H1zm6 0h1v4H7zm1-2h1v1H8zm1 1h1v1H9zm1 1h1v4h-1zM9 8h1v1H9zM8 9h1v1H8z"/></symbol>
+    <symbol id="icon-speaker-muted" viewBox="0 0 12 12"><path fill="currentColor" fill-rule="evenodd" d="M1 4h2V3h1V2h1V1h1v10H5v-1H4V9H3V8H1zm6 0h1v1H7zm3 0h1v1h-1zM8 5h2v2H8zM7 7h1v1H7zm3 0h1v1h-1z"/></symbol>
+</svg>
 <div class="app-header-bar">
-    <div class="app-brand-mark" aria-hidden="true">S</div>
     <h1 class="app-logo">
+        <span class="app-brand-mark" aria-hidden="true">S</span>
         <span class="app-logo-wordmark">SPEAKEASY</span>
     </h1>
     <div class="server-icon-strip">
         <!-- Server icons rendered by ServerSidebarManager -->
         <button class="server-add-btn" title="Add Server">+</button>
-        <button class="server-gear-btn" title="Settings"><svg class="pixel-icon" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M8 8H16V16H8ZM10 2H14V8H10ZM10 16H14V22H10ZM2 10H8V14H2ZM16 10H22V14H16ZM4 6H8V8H4ZM16 6H20V8H16ZM4 16H8V18H4ZM16 16H20V18H16ZM10 14H14V10H10Z" fill="currentColor"/></svg></button>
+        <button class="server-gear-btn" title="Settings"><svg class="pixel-icon" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M10 2h4v3h2V4h3v2h1v2h-2v2h4v4h-4v2h2v2h-1v2h-3v-1h-2v3h-4v-3H8v1H5v-2H4v-2h2v-2H2v-4h4V8H4V6h1V4h3v1h2z M10 8v2H8v4h2v2h4v-2h2v-4h-2V8z" fill="currentColor"/></svg></button>
     </div>
 </div>
 <div class="app-layout">
@@ -203,11 +211,11 @@
                                         <span id="share_screen_status" class="status-text">Share</span>
                                     </button>
                                     <button id="btn_toggleCamera" class="room-action-btn small has-label" title="Join a voice room to turn camera on" aria-label="Toggle camera" type="button" disabled>
-                                        <svg class="pixel-icon" id="camera_icon" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M16 9H18V7H20V5H22V19H20V17H18V15H16V19H2V5H16V9ZM4 17H14V7H4V17Z" fill="currentColor"/></svg>
+                                        <svg class="pixel-icon" id="camera_icon" width="24" height="24" viewBox="0 0 12 12"><use href="#icon-camera"/></svg>
                                         <span id="camera_status" class="status-text">Camera</span>
                                     </button>
                                     <button id="btn_soundboard" class="room-action-btn small has-label" title="Soundboard" aria-label="Soundboard" type="button">
-                                        <svg class="pixel-icon" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M11 2H17V4H19V8H17V6H15V4H13V16H11ZM9 16H13V20H9V22H5V20H7V18H9Z" fill="currentColor"/></svg>
+                                        <svg class="pixel-icon" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M8 4h12v12h-2v2h-4v-4h4V8h-8v12H8v2H4v-4h4z" fill="currentColor"/></svg>
                                         <span class="status-text">Sounds</span>
                                     </button>
                                 </div>
@@ -219,9 +227,7 @@
                                         <section class="capture-room-section">
                                             <div class="capture-room-heading">
                                                 <span class="capture-room-heading-icon" aria-hidden="true">
-                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                                        <path d="M6.5 11H5.5V10H4.5V9H5.5V3H4.5V2H5.5V1H6.5V11ZM4.5 9H3.5V8H4.5V9ZM9.5 9H7.5V8H9.5V9ZM3.5 5H2.5V7H3.5V8H1.5V4H3.5V5ZM10.5 8H9.5V4H10.5V8ZM8.5 7H7.5V5H8.5V7ZM4.5 4H3.5V3H4.5V4ZM9.5 4H7.5V3H9.5V4Z" fill="currentColor"></path>
-                                                    </svg>
+                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12"><use href="#icon-speaker"/></svg>
                                                 </span>
                                                 <span class="capture-room-heading-label">Speak</span>
                                             </div>
@@ -232,9 +238,7 @@
                                         <section class="capture-room-section">
                                             <div class="capture-room-heading">
                                                 <span class="capture-room-heading-icon" aria-hidden="true">
-                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                                        <path d="M11 9H3V8H10V2H2V9H3V10H2V11H1V1H11V9ZM4.5 5.5H3.5V4.5H4.5V5.5ZM6.5 5.5H5.5V4.5H6.5V5.5ZM8.5 5.5H7.5V4.5H8.5V5.5Z" fill="currentColor"></path>
-                                                    </svg>
+                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12"><use href="#icon-chat"/></svg>
                                                 </span>
                                                 <span class="capture-room-heading-label">Chat</span>
                                             </div>
@@ -245,9 +249,7 @@
                                         <section class="capture-room-section">
                                             <div class="capture-room-heading">
                                                 <span class="capture-room-heading-icon" aria-hidden="true">
-                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                                        <path d="M6 1C7.10457 1 8 1.89543 8 3C8 4.10457 7.10457 5 6 5C4.89543 5 4 4.10457 4 3C4 1.89543 4.89543 1 6 1ZM2 11V9C2 7.89543 2.89543 7 4 7H8C9.10457 7 10 7.89543 10 9V11H9V9C9 8.44772 8.55228 8 8 8H4C3.44772 8 3 8.44772 3 9V11H2Z" fill="currentColor"></path>
-                                                    </svg>
+                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12"><path fill-rule="evenodd" d="M4 1h4v1h1v3H8v1H4V5H3V2h1zm0 1v3h4V2z M3 7h6v1h1v1h1v2h-1V9H9V8H3v1H2v2H1V9h1V8h1z"/></svg>
                                                 </span>
                                                 <span class="capture-room-heading-label">Private</span>
                                                 <button id="newPrivateConversationButton" type="button" class="secondary small" style="margin-left:auto;" aria-label="Start a private conversation" title="Start a private conversation">+ New</button>
@@ -260,9 +262,7 @@
                                         <section class="capture-room-section">
                                             <div class="capture-room-heading">
                                                 <span class="capture-room-heading-icon" aria-hidden="true">
-                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                                        <path d="M3 1H4V4H7V1H8V4H10V5H8V7H10V8H8V11H7V8H4V11H3V8H1V7H3V5H1V4H3V1ZM4 5V7H7V5H4Z" fill="currentColor"></path>
-                                                    </svg>
+                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12"><use href="#icon-forum"/></svg>
                                                 </span>
                                                 <span class="capture-room-heading-label">Post</span>
                                             </div>
@@ -327,25 +327,17 @@
                                 <div id="chatMainHeader" class="chat-main-header" data-active-subtab="remoteStreams">
                                     <div class="content-subtabs">
                                         <button class="subtab-button active" data-subtab="remoteStreams" title="Remote Streams">
-                                            <span class="subtab-icon" aria-hidden="true">
-                                                <svg class="pixel-icon" width="14" height="14" viewBox="0 0 24 24" fill="none">
-                                                    <path d="M16 9H18V7H20V5H22V19H20V17H18V15H16V19H2V5H16V9ZM4 17H14V7H4V17Z" fill="currentColor"></path>
-                                                </svg>
-                                            </span>
+                                            <span class="subtab-icon" aria-hidden="true"><svg class="pixel-icon" width="24" height="24" viewBox="0 0 12 12"><use href="#icon-camera"/></svg></span>
                                             <span class="subtab-label">Streams</span>
                                         </button>
                                         <span class="content-header-separator" aria-hidden="true">|</span>
                                         <button class="subtab-button" data-subtab="forum" title="Forum">
-                                            <span class="subtab-icon" aria-hidden="true">#</span>
+                                            <span class="subtab-icon" aria-hidden="true"><svg class="pixel-icon" width="24" height="24" viewBox="0 0 12 12"><use href="#icon-forum"/></svg></span>
                                             <span class="subtab-label">Forum</span>
                                         </button>
                                         <span class="content-header-separator" aria-hidden="true">|</span>
                                         <button class="subtab-button" data-subtab="textChat" title="Text Chat">
-                                            <span class="subtab-icon" aria-hidden="true">
-                                                <svg class="pixel-icon" width="14" height="14" viewBox="0 0 12 12" fill="none">
-                                                    <path d="M11 9H3V8H10V2H2V9H3V10H2V11H1V1H11V9ZM4.5 5.5H3.5V4.5H4.5V5.5ZM6.5 5.5H5.5V4.5H6.5V5.5ZM8.5 5.5H7.5V4.5H8.5V5.5Z" fill="currentColor"></path>
-                                                </svg>
-                                            </span>
+                                            <span class="subtab-icon" aria-hidden="true"><svg class="pixel-icon" width="24" height="24" viewBox="0 0 12 12"><use href="#icon-chat"/></svg></span>
                                             <span class="subtab-label">Chat</span>
                                         </button>
                                     </div>
@@ -361,7 +353,12 @@
                                             <label for="messageSearchRegex" class="search-option" title="Treat search as JavaScript regular expression. Use /pattern/flags to provide flags.">
                                                 <input type="checkbox" id="messageSearchRegex" /> Regex
                                             </label>
-                                            <button id="btn_toggleRoomSounds" class="room-sounds-toggle" title="Mute this room" disabled>🔔</button>
+                                            <button id="btn_toggleRoomSounds" class="room-sounds-toggle" title="Mute this room" aria-label="Mute this room" aria-pressed="false" disabled>
+                                                <svg class="pixel-icon" width="24" height="24" viewBox="0 0 12 12" aria-hidden="true">
+                                                    <path fill="currentColor" fill-rule="evenodd" d="M5 1h2v1h2v1h1v4h1v2H1V7h1V3h1V2h2zm-1 2v1H3v3H2v1h8V7H9V4H8V3z M5 10h2v1H5z"/>
+                                                    <path class="room-mute-slash" fill="currentColor" d="M1 10h1V9h1V8h1V7h1V6h1V5h1V4h1V3h1V2h1V1h1v2h-1v1H9v1H8v1H7v1H6v1H5v1H4v1H3v1H1z"/>
+                                                </svg>
+                                            </button>
                                         </div>
                                     </div>
                                 </div>
