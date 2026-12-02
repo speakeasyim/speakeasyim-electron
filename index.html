@@ -49,7 +49,8 @@
     <symbol id="icon-camera" viewBox="0 0 12 12"><path fill="currentColor" fill-rule="evenodd" d="M2 3h6v2h1V4h1V3h1v6h-1V8H9V7H8v2H1V3zm0 1v4h5V4z"/></symbol>
     <symbol id="icon-stop" viewBox="0 0 12 12"><path fill="currentColor" d="M3 3h6v6H3z"/></symbol>
     <symbol id="icon-chat" viewBox="0 0 12 12"><path fill="currentColor" fill-rule="evenodd" d="M1 1h10v8H5v1H4v1H2V9H1zm1 1v6h1v2h1V8h6V2z M3 4h1v1H3zm2 0h1v1H5zm2 0h1v1H7z"/></symbol>
-    <symbol id="icon-forum" viewBox="0 0 12 12"><path fill="currentColor" fill-rule="evenodd" d="M3 1h1v2h4V1h1v2h2v1H9v4h2v1H9v2H8V9H4v2H3V9H1V8h2V4H1V3h2zm1 3v4h4V4z"/></symbol>
+    <symbol id="icon-hash" viewBox="0 0 12 12"><path fill="currentColor" fill-rule="evenodd" d="M3 1h1v2h4V1h1v2h2v1H9v4h2v1H9v2H8V9H4v2H3V9H1V8h2V4H1V3h2zm1 3v4h4V4z"/></symbol>
+    <symbol id="icon-lock" viewBox="0 0 12 12"><path fill="currentColor" fill-rule="evenodd" d="M4 1h4v1h1v3h2v6H1V5h2V2h1zm0 4h4V3H7V2H5v1H4zm1 2v2h2V7z"/></symbol>
     <symbol id="icon-speaker" viewBox="0 0 12 12"><path fill="currentColor" fill-rule="evenodd" d="M1 4h2V3h1V2h1V1h1v10H5v-1H4V9H3V8H1zm6 0h1v4H7zm1-2h1v1H8zm1 1h1v1H9zm1 1h1v4h-1zM9 8h1v1H9zM8 9h1v1H8z"/></symbol>
     <symbol id="icon-speaker-muted" viewBox="0 0 12 12"><path fill="currentColor" fill-rule="evenodd" d="M1 4h2V3h1V2h1V1h1v10H5v-1H4V9H3V8H1zm6 0h1v1H7zm3 0h1v1h-1zM8 5h2v2H8zM7 7h1v1H7zm3 0h1v1h-1z"/></symbol>
 </svg>
@@ -243,18 +244,18 @@
                                         <section class="capture-room-section">
                                             <div class="capture-room-heading">
                                                 <span class="capture-room-heading-icon" aria-hidden="true">
-                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12"><use href="#icon-chat"/></svg>
+                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12"><use href="#icon-hash"/></svg>
                                                 </span>
                                                 <span class="capture-room-heading-label">Chat</span>
                                             </div>
                                             <div id="textRoomsList" class="room-tabs">
-                                                <!-- Chat rooms will be populated here with chat bubble icons -->
+                                                <!-- Chat rooms will be populated here -->
                                             </div>
                                         </section>
                                         <section class="capture-room-section">
                                             <div class="capture-room-heading">
                                                 <span class="capture-room-heading-icon" aria-hidden="true">
-                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12"><path fill-rule="evenodd" d="M4 1h4v1h1v3H8v1H4V5H3V2h1zm0 1v3h4V2z M3 7h6v1h1v1h1v2h-1V9H9V8H3v1H2v2H1V9h1V8h1z"/></svg>
+                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12"><use href="#icon-lock"/></svg>
                                                 </span>
                                                 <span class="capture-room-heading-label">Private</span>
                                                 <button id="newPrivateConversationButton" type="button" class="secondary small" style="margin-left:auto;" aria-label="Start a private conversation" title="Start a private conversation">+ New</button>
@@ -267,7 +268,7 @@
                                         <section class="capture-room-section">
                                             <div class="capture-room-heading">
                                                 <span class="capture-room-heading-icon" aria-hidden="true">
-                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12"><use href="#icon-forum"/></svg>
+                                                    <svg class="capture-room-heading-svg" viewBox="0 0 12 12"><use href="#icon-chat"/></svg>
                                                 </span>
                                                 <span class="capture-room-heading-label">Post</span>
                                             </div>
@@ -337,12 +338,12 @@
                                         </button>
                                         <span class="content-header-separator" aria-hidden="true">|</span>
                                         <button class="subtab-button" data-subtab="forum" title="Forum">
-                                            <span class="subtab-icon" aria-hidden="true"><svg class="pixel-icon" width="24" height="24" viewBox="0 0 12 12"><use href="#icon-forum"/></svg></span>
+                                            <span class="subtab-icon" aria-hidden="true"><svg class="pixel-icon" width="24" height="24" viewBox="0 0 12 12"><use href="#icon-chat"/></svg></span>
                                             <span class="subtab-label">Forum</span>
                                         </button>
                                         <span class="content-header-separator" aria-hidden="true">|</span>
                                         <button class="subtab-button" data-subtab="textChat" title="Text Chat">
-                                            <span class="subtab-icon" aria-hidden="true"><svg class="pixel-icon" width="24" height="24" viewBox="0 0 12 12"><use href="#icon-chat"/></svg></span>
+                                            <span class="subtab-icon" aria-hidden="true"><svg class="pixel-icon" width="24" height="24" viewBox="0 0 12 12"><use href="#icon-hash"/></svg></span>
                                             <span class="subtab-label">Chat</span>
                                         </button>
                                     </div>

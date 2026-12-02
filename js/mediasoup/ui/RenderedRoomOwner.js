@@ -969,7 +969,7 @@ export class RenderedRoomOwner extends EventEmitter {
             roomButtonDomId: _createRoomButtonDomId(roomId),
             roomName,
             roomType,
-            roomTypeIcon: this.getRoomTypeIcon(roomType),
+            isPrivate: room.isPrivate,
             canJoin: room.canJoin,
             joinNotice: this._voiceJoinNotice?.roomId === roomId ? this._voiceJoinNotice : null,
             isActiveVoiceRoom: this._isActiveVoiceRoom(roomId, roomType),
@@ -991,7 +991,6 @@ export class RenderedRoomOwner extends EventEmitter {
             roomButtonDomId: _createRoomButtonDomId(refusal.roomId),
             roomName: refusal.name,
             roomType: 'voice',
-            roomTypeIcon: this.getRoomTypeIcon('voice'),
             canJoin: false,
             joinNotice: classificationRefusal,
             classificationRefusal,
@@ -1544,7 +1543,7 @@ export class RenderedRoomOwner extends EventEmitter {
             roomButtonDomId: _createRoomButtonDomId(roomId),
             roomName,
             roomType,
-            roomTypeIcon: this.getRoomTypeIcon(roomType),
+            isPrivate: room.isPrivate,
             canJoin: room.canJoin,
             joinNotice: this._voiceJoinNotice?.roomId === roomId ? this._voiceJoinNotice : null,
             isActiveVoiceRoom: this._isActiveVoiceRoom(roomId, roomType),
@@ -1554,16 +1553,6 @@ export class RenderedRoomOwner extends EventEmitter {
         });
     }
 
-
-    // Utility methods
-    getRoomTypeIcon(roomType) {
-        switch (roomType) {
-            case 'text': return '💬';
-            case 'forum': return '#';
-            case 'voice':
-            default: return 'V';
-        }
-    }
 
     getAllRoomElements() {
         return document.querySelectorAll('[data-room-id]');
