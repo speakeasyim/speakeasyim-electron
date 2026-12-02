@@ -4,8 +4,13 @@
       "breaking": true,
       "contractFingerprint": "5a224d41ed16ffe3a182cd78d91bfcbe0eb07be1f8bd587b0ab2beea7103497c",
       "wireProtocolVersion": 1
+    },
+    {
+      "breaking": false,
+      "contractFingerprint": "e1f7b7e2db84a9f4121a47997e1483a6dc887dad86139b4fcc4fac0d56650ae7",
+      "wireProtocolVersion": 2
     }
   ],
   "wireCompatibilityEpoch": 1,
-  "wireProtocolVersion": 1
+  "wireProtocolVersion": 2
 }

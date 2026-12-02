@@ -1,3 +1,4 @@
+import { PASSWORD_CHANGE_REFUSAL } from '../../shared/websocketAdmissionContract.mjs';
 import { readServerWireCompatibility } from '../server/serverWireCompatibility.js';
 import { ServerOriginUtils } from '../utils.js';
 import { sendSocketMessage } from '../socketHandlers/socketMessages.js';
@@ -209,6 +210,8 @@ export class ConnectionManager {
             this.elements.$btnConnect.addEventListener('click', this._connectClickHandler);
         }
 
+        this.elements.$passwordChangeRetry?.addEventListener('click', this._connectClickHandler);
+
         // Disconnect button
         if (this.elements.$btnDisconnect) {
             this.elements.$btnDisconnect.addEventListener('click', this._disconnectClickHandler);
@@ -234,6 +237,7 @@ export class ConnectionManager {
         const failures = [];
         for (const remove of [
             () => this.elements.$btnConnect?.removeEventListener('click', this._connectClickHandler),
+            () => this.elements.$passwordChangeRetry?.removeEventListener('click', this._connectClickHandler),
             () => this.elements.$btnDisconnect?.removeEventListener('click', this._disconnectClickHandler),
             () => this.removeGlobalEventListener('refresh-rooms', this._refreshRoomsHandler),
             () => this.removeGlobalEventListener('online', this._onlineHandler)
@@ -563,6 +567,7 @@ export class ConnectionManager {
             if (response.status === 403) {
                 const body = await response.json();
                 if (!this._isAttemptAuthorityCurrent(attempt)) return { outcome: 'superseded' };
+                if (body?.code === PASSWORD_CHANGE_REFUSAL.code) return { outcome: 'password-change-required' };
                 return { outcome: 'forbidden', reason: typeof body?.error === 'string' && body.error.trim() ? body.error : 'Connection forbidden.' };
             }
             if (!response.ok) return { outcome: 'unavailable', reason: 'admission-unavailable' };
@@ -663,6 +668,10 @@ export class ConnectionManager {
                     this.updateConnectionUI('auth-failed');
                     void this._handleAuthFailedClose(attempt);
                     return connectResult('authentication-required');
+                }
+                if (admission.outcome === 'password-change-required') {
+                    this._presentPasswordChangeRequired(attempt);
+                    return connectResult(admission.outcome);
                 }
                 if (admission.outcome === 'forbidden') {
                     this._resetSessionContent();
@@ -801,6 +810,8 @@ export class ConnectionManager {
                 this.showAlert('Invalid WebSocket request.');
                 this._resetSessionContent();
                 this._invalidateActiveAttempt('terminal policy close');
+            } else if (event.code === 4403 && event.reason === PASSWORD_CHANGE_REFUSAL.code) {
+                this._presentPasswordChangeRequired(attempt);
             } else if (event.code === 4403) {
                 this.updateConnectionUI('auth-failed');
                 this.showAlert(event.reason || 'Connection forbidden.');
@@ -867,6 +878,15 @@ export class ConnectionManager {
         return this._endConnection({ reason, phase: 'disconnected' });
     }
 
+    _presentPasswordChangeRequired(attempt) {
+        this._assertAttemptAuthority(attempt, 'password change prompt');
+        this._cancelReconnect();
+        this._resetSessionContent();
+        this.elements.$passwordChangeLink.href = new URL(PASSWORD_CHANGE_REFUSAL.actionPath, attempt.serverUrl).href;
+        this.updateConnectionUI('password-change-required');
+        this._invalidateActiveAttempt('password change required');
+    }
+
     updateConnectionUI(state) {
         const presentations = Object.freeze({
             idle: Object.freeze({ text: 'Disconnected', connect: false, disconnect: true, publish: true }),
@@ -883,6 +903,7 @@ export class ConnectionManager {
             disconnected: Object.freeze({ text: 'Disconnected', connect: false, disconnect: true, publish: true }),
             'server-older': Object.freeze({ text: 'Server is older', connect: false, disconnect: true, publish: true }),
             'client-older': Object.freeze({ text: 'Update required', connect: false, disconnect: true, publish: true }),
+            'password-change-required': Object.freeze({ text: PASSWORD_CHANGE_REFUSAL.error, connect: false, disconnect: true, publish: true }),
             'auth-failed': Object.freeze({ text: 'Authentication Failed', connect: false, disconnect: true, publish: true }),
             'bad-request': Object.freeze({ text: 'Bad Request', connect: false, disconnect: true, publish: true }),
             error: Object.freeze({ text: 'Connection Error', connect: false, disconnect: true, publish: true }),
@@ -893,6 +914,10 @@ export class ConnectionManager {
             throw new Error(`[ConnectionManager] Unknown connection phase: ${state}`);
         }
         this._connectionPhase = state;
+        if (this.elements.$passwordChangeNotice) {
+            this.elements.$passwordChangeNotice.hidden = state !== 'password-change-required';
+            if (this.elements.$passwordChangeNotice.hidden) this.elements.$passwordChangeLink.removeAttribute('href');
+        }
         this.elements.$txtConnection.textContent = presentation.text;
         this.elements.$btnConnect.disabled = presentation.connect;
         this.elements.$btnDisconnect.disabled = presentation.disconnect;

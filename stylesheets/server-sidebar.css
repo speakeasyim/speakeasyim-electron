@@ -1298,6 +1298,7 @@ body {
     }
 }
 
+#passwordChangeNotice,
 #localSealNotice,
 #authPersistenceNotice,
 #serverUnavailableNotice {
@@ -1316,8 +1317,18 @@ body {
 }
 
 #localSealNotice p,
+#passwordChangeNotice p,
 #authPersistenceNotice p {
     margin: 0 0 12px;
+}
+
+#passwordChangeLink {
+    display: inline-block;
+    padding: 6px 12px;
+    background: var(--primary-color);
+    color: var(--text-on-primary);
+    border-radius: 4px;
+    text-decoration: none;
 }
 
 #serverUnavailableNotice p {

@@ -1,3 +1,4 @@
+import { PASSWORD_CHANGE_REFUSAL } from '../../shared/websocketAdmissionContract.mjs';
 import { db, normalizeSqliteWriteRecord } from './kyselyDb.js';
 import { clearUserPermissionCache, createPermissionChecker } from './rbac.js';
 import { closeUserSockets } from './mediasoup/peerManager.js';
@@ -286,7 +287,7 @@ export async function updatePasswordChangeRequirement(userId, requiresChange) {
       .where('user_id', '=', userId).returningAll().executeTakeFirstOrThrow();
   });
   if (requiresChange === true) {
-    closeUserSockets(userId, { code: 4403, reason: 'Password change required' });
+    closeUserSockets(userId, { code: 4403, reason: PASSWORD_CHANGE_REFUSAL.code });
   }
   return result;
 }

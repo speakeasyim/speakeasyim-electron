@@ -1,4 +1,4 @@
-import { requireAuth, requireAuthWithRedirect } from '../lib/authMiddleware.js';
+import { requireAuthWithRedirect } from '../lib/authMiddleware.js';
 import { renderTemplateFile } from '../lib/templateEngine.js';
 import { requireAdminPanelAccess } from '../lib/middleware/adminAuth.js';
 
@@ -52,7 +52,7 @@ export default async function pageRoutes(fastify, options) {
 
     // Change password page - requires authentication
     fastify.get('/change-password', {
-        preHandler: requireAuth
+        preHandler: requireAuthWithRedirect
     }, async (request, reply) => {
         reply.type('text/html');
         return await renderTemplateFile('change-password');
