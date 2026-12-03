@@ -32,6 +32,7 @@ export class RoomTransportManager {
         this._pendingTransportCreations = new WeakMap();
         this._transportCreations = new Set();
         this._retainedTransports = new Map();
+        this._scheduledTransportCensus = null;
         this._peerManager.fencePeerTransports = (peer) => this._fencePeerTransports(peer);
         this._peerManager.retirePeerTransports = (peer) => this._retirePeerTransports(peer);
     }
@@ -254,14 +255,24 @@ export class RoomTransportManager {
         });
     }
 
+    _readTransportIdsAfterClose() {
+        this._scheduledTransportCensus ??= Promise.resolve().then(async () => {
+            // A close after the dump is issued needs a new census.
+            this._scheduledTransportCensus = null;
+            const census = await this._roomCore.mediasoupRouter.dump();
+            if (!Array.isArray(census.transportIds)) throw new Error('Invalid transport parent census');
+            return new Set(census.transportIds);
+        });
+        return this._scheduledTransportCensus;
+    }
+
     async _confirmTransportDisposal(retained, peer, transport) {
         try {
             const router = this._roomCore.mediasoupRouter;
             let failure;
             try {
-                const census = await router.dump();
-                if (!Array.isArray(census.transportIds)) throw new Error('Invalid transport parent census');
-                if (census.transportIds.includes(transport.id)) throw new Error('Transport remains in owning router');
+                const transportIds = await this._readTransportIdsAfterClose();
+                if (transportIds.has(transport.id)) throw new Error('Transport remains in owning router');
                 retained.evidence = 'router-dump';
             } catch (error) {
                 failure = error;

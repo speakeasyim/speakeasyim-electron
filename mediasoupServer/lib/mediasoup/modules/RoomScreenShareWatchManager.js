@@ -19,6 +19,7 @@ import { assertExactScreenShareVideoLayers, assertExactGhostConsumerDTO, assertE
 import { assertTemporalLayerRtpContract } from '../../../../shared/temporalLayerRtpContract.mjs';
 
 const logger = new Logger('RoomScreenShareWatchManager');
+const WATCH_CLOSE_BATCH_SIZE = 16;
 
 const WATCH_TARGET_RETIRED = Symbol('watch-target-retired');
 const WATCH_ATTEMPT_RETIRED = Symbol('watch-attempt-retired');
@@ -391,7 +392,6 @@ export class RoomScreenShareWatchManager {
     }
 
     _handleScreenShareProducerClosed(producerId, ownerPeerId = null) {
-        this._fenceWatchAttempts((attempt) => attempt.targetProducerId === producerId, 'target-unavailable');
         const existingTask = this._screenShareProducerCloseTasks.get(producerId);
         if (existingTask) {
             return existingTask;
@@ -399,6 +399,7 @@ export class RoomScreenShareWatchManager {
         if (this._closed) {
             return Promise.resolve();
         }
+        this._fenceWatchAttempts((attempt) => attempt.targetProducerId === producerId, 'target-unavailable');
         const task = this._closeScreenShareProducer(producerId, ownerPeerId).finally(() => {
             if (this._screenShareProducerCloseTasks.get(producerId) === task) {
                 this._screenShareProducerCloseTasks.delete(producerId);
@@ -1565,20 +1566,17 @@ export class RoomScreenShareWatchManager {
         if (!socketGhostPeers || socketGhostPeers.size === 0) {
             return false;
         }
-        const snapshot = Array.from(socketGhostPeers.entries()).map(([producerId, ghostPeer]) => ({
-            producerId,
-            expectedGhostPeerId: ghostPeer.id
-        }));
+        const snapshot = Array.from(socketGhostPeers.entries());
         const failures = [];
-        for (const entry of snapshot) {
-            try {
-                await this.removeGhostPeerForProducer(socket, entry.producerId, reason, {
-                    expectedGhostPeerId: entry.expectedGhostPeerId,
-                    notifyWatcherUpdate,
-                    skipLock: true
-                });
-            } catch (error) {
-                failures.push(error);
+        for (let offset = 0; offset < snapshot.length; offset += WATCH_CLOSE_BATCH_SIZE) {
+            const batch = snapshot.slice(offset, offset + WATCH_CLOSE_BATCH_SIZE);
+            const results = await Promise.allSettled(batch.map(([producerId, ghost]) =>
+                this.removeGhostPeerForProducer(socket, producerId, reason, {
+                    expectedGhostPeerId: ghost.id, notifyWatcherUpdate, skipLock: true
+                })
+            ));
+            for (const result of results) {
+                if (result.status === 'rejected') failures.push(result.reason);
             }
         }
         if (failures.length > 0) {
@@ -1789,10 +1787,7 @@ export class RoomScreenShareWatchManager {
                 ...this._ghostConsumerResumePromisesById.values()
             ]);
         }
-        for (const producerId of Array.from(this._core.producers.keys())) {
-            this._screenShareWatcherRoster.clearProducer(producerId);
-            this._screenShareOwnerByProducerId.delete(producerId);
-        }
+        this._screenShareWatcherRoster.clear();
         this._screenShareOwnerByProducerId.clear();
         this._screenShareLifecycleSequenceByProducerId.clear();
         if (failures.length > 0) {
