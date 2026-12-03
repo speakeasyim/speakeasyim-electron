@@ -124,8 +124,8 @@ export class HistoryTransferPanel {
             row.append(element('p', `${group.deviceFingerprint.slice(0, 16)} · ${new Date(group.createdAt).toLocaleString()} · ${group.rooms.length} rooms`, 'settings-help-text'));
             const sending = group.rooms.some((room) => room.state === 'sending');
             const finished = group.rooms.every((room) => HISTORY_TRANSFER_FINISHED_APPROVER_STATES.includes(room.state));
-            this._action(row, 'approve', 'Send history', group.requesterDeviceId, !(identityReady && !sending && !finished));
-            this._action(row, 'decline', 'Decline', group.requesterDeviceId, !(identityReady && !sending && group.rooms.some((room) => room.status === 'pending')));
+            this._action(row, 'approve', `Send history to ${group.deviceLabel}`, group.requesterDeviceId, !(identityReady && !sending && !finished));
+            this._action(row, 'decline', `Decline history request from ${group.deviceLabel}`, group.requesterDeviceId, !(identityReady && !sending && group.rooms.some((room) => room.status === 'pending')));
             if (sending) row.append(element('p', `Sending… ${group.rooms.filter((room) => room.state === 'sent').length} of ${group.rooms.length} rooms`, 'settings-muted-text'));
             if (group.rooms.every((room) => room.state === 'sent')) row.append(element('p', `History sent to ${group.deviceLabel}.`, 'settings-muted-text'));
             for (const room of group.rooms) this._room(row, room, true, group.deviceLabel, requestUnavailable);

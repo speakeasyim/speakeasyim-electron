@@ -44,22 +44,6 @@ export class UserVolumeManager {
         return this._volumeCacheLoadPromise;
     }
 
-    _setMuteButtonIcon(buttonElement, isMuted) {
-        if (!buttonElement) {
-            return;
-        }
-
-        const nextSvg = isMuted
-            ? buttonElement.dataset.mutedSvg
-            : buttonElement.dataset.unmutedSvg;
-
-        if (typeof nextSvg === 'string' && nextSvg.length > 0) {
-            buttonElement.innerHTML = nextSvg;
-        }
-
-        buttonElement.dataset.isMuted = isMuted ? 'true' : 'false';
-    }
-
     _normalizeVolumeRecord(record) {
         if (!record || typeof record !== 'object') return null;
         const serverProfileId = (record.serverProfileId || '');

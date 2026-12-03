@@ -655,6 +655,7 @@ export function createChatSupportServices(options) {
             attachmentBlobCache.revokeAll();
             embedController.cleanupAll();
             service.currentRoomId = null;
+            service._updateRoomSoundsButton();
             emojiPickerController?.destroy();
             emojiPickerController = null;
             service._customEmojiCatalogListeners.clear();
@@ -744,17 +745,12 @@ export function createChatSupportServices(options) {
             service._bindRoomSoundsButton(button);
             const prefsStore = service._getNotificationPrefsStore();
             const roomId = service.currentRoomId ? String(service.currentRoomId) : '';
-            if (!roomId || !prefsStore) {
-                button.disabled = true;
-                button.setAttribute('aria-pressed', 'false');
-                button.title = 'Mute this room';
-                return;
-            }
-            button.disabled = false;
-            const prefs = prefsStore.getRoomPrefs(roomId, 'text');
-            const muted = !prefs.new_message.enabled && !prefs.mention.enabled;
+            button.disabled = !roomId || !prefsStore;
+            const prefs = button.disabled ? null : prefsStore.getRoomPrefs(roomId, 'text');
+            const muted = prefs !== null && !prefs.new_message.enabled && !prefs.mention.enabled;
             button.setAttribute('aria-pressed', String(muted));
-            button.title = muted ? 'Unmute this room' : 'Mute this room';
+            button.title = muted ? 'Unmute room notifications' : 'Mute room notifications';
+            button.setAttribute('aria-label', button.title);
         },
         _toggleSoundModal(show) {
             const modal = documentObject.getElementById('soundSettingsModal');

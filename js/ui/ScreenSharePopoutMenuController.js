@@ -123,6 +123,7 @@ export class ScreenSharePopoutMenuController {
 
         const volumeSlider = doc.createElement('input');
         volumeSlider.type = 'range';
+        volumeSlider.ariaLabel = `Volume for ${doc.title}`;
         volumeSlider.min = '0';
         volumeSlider.max = '100';
         volumeSlider.value = String(volumePercent);
