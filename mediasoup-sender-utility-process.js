@@ -2832,7 +2832,7 @@ async function startIntegratedCapture(rawCaptureRequest, options = {}) {
         controller: new AbortController(),
         sinkAttached: false,
         committed: false,
-        errors: [],
+        cleanupErrors: [],
         done: null,
         settle: null
     };
@@ -2846,13 +2846,11 @@ async function startIntegratedCapture(rawCaptureRequest, options = {}) {
             pending.sinkAttached = true;
             sinkAttached = captureAddon.attachNativeSink(senderAddon.getNativeSink()) === true;
         } catch (error) {
-            pending.errors.push(error);
             sendCaptureError('CAPTURE_LOAD_FAILED', `Native sink attach failed: ${error.message}`);
             return false;
         }
         if (!sinkAttached) {
             sendCaptureError('CAPTURE_LOAD_FAILED', 'Native sink attach was rejected by the capture addon');
-            pending.errors.push(new Error('Native sink attach was rejected by the capture addon'));
             return false;
         }
         debugLog('Native sink attached: encoded video and PCM audio feed the sender addon directly');
@@ -2919,11 +2917,15 @@ async function startIntegratedCapture(rawCaptureRequest, options = {}) {
                 `audioSources=${JSON.stringify(pipeWireAudioSourcesForLog(addonCaptureRequest.linuxAudio.pipeWireAudioSources))}`
             );
         } catch (error) {
-            if (!(error instanceof CaptureStartCancelledError)) pending.errors.push(error);
-            if (error instanceof CaptureStartCancelledError) {
+            let startError = error;
+            if (error instanceof SuppressedError) {
+                pending.cleanupErrors.push(error.error);
+                startError = error.suppressed;
+            }
+            if (startError instanceof CaptureStartCancelledError) {
                 // Expected flow: the user stopped the share or main cancelled the
                 // attempt while the portal dialog was open. Debug level only.
-                debugLog(`Portal capture start abandoned: ${error.message}`);
+                debugLog(`Portal capture start abandoned: ${startError.message}`);
                 sendPortalProgress({
                     stage: 'cancelled',
                     kind: validatedRequest.source.kind,
@@ -2931,14 +2933,14 @@ async function startIntegratedCapture(rawCaptureRequest, options = {}) {
                 });
                 return false;
             }
-            debugLog(`Portal ScreenCast setup failed: ${errorMessage(error)}`);
+            debugLog(`Portal ScreenCast setup failed: ${errorMessage(startError)}`);
             sendPortalProgress({
                 stage: 'error',
                 kind: validatedRequest.source.kind,
                 audioMode: validatedRequest.audio.mode,
-                error: errorMessage(error)
+                error: errorMessage(startError)
             });
-            sendCaptureError('CAPTURE_START_FAILED', errorMessage(error));
+            sendCaptureError('CAPTURE_START_FAILED', errorMessage(startError));
             return false;
         }
     }
@@ -2955,7 +2957,6 @@ async function startIntegratedCapture(rawCaptureRequest, options = {}) {
                 linuxAudio: linuxAudioPayload
             };
         } catch (error) {
-            pending.errors.push(error);
             debugLog(`Linux audio setup failed: ${errorMessage(error)}`);
             sendCaptureError('CAPTURE_START_FAILED', errorMessage(error));
             return false;
@@ -3069,10 +3070,8 @@ async function startIntegratedCapture(rawCaptureRequest, options = {}) {
         debugLog(`Capture failed-start cleanup requested: ${reason}`);
         cancelDeferredKeyframeRequest();
         try {
-            if (captureAddon && typeof captureAddon.stopCapture === 'function') {
-                await stopNativeCapture(captureAddon);
-                pending.captureSetupAttempted = false;
-            }
+            pending.captureSetupAttempted = false;
+            await stopNativeCapture(captureAddon);
         } finally {
             isCapturing = false;
             resetIntegratedKeyframeRecovery();
@@ -3100,9 +3099,9 @@ async function startIntegratedCapture(rawCaptureRequest, options = {}) {
         });
     };
 
-    const finishCaptureStartFailed = (startAttempts) => {
+    const finishCaptureStartFailed = (error, startAttempts) => {
         resetActiveLinuxAudioRebindState();
-        sendCaptureError('CAPTURE_START_FAILED', 'Native capture failed to start', {
+        sendCaptureError('CAPTURE_START_FAILED', `Native capture failed to start: ${errorMessage(error)}`, {
             attemptId: captureAttemptId,
             startAttempts
         });
@@ -3123,7 +3122,6 @@ async function startIntegratedCapture(rawCaptureRequest, options = {}) {
         finishCaptureStarted(captureType, 1, null);
         return true;
     } catch (err) {
-        pending.errors.push(err);
         const firstFailure = readWgcCaptureStartFailure(err, 1);
         if (firstFailure) {
             const startAttempts = [firstFailure];
@@ -3137,12 +3135,10 @@ async function startIntegratedCapture(rawCaptureRequest, options = {}) {
                 await resetAfterFailedStartAttempt('retryable-start-failure');
             } catch (cleanupError) {
                 debugLog(`Capture failed-start cleanup failed before retry: ${errorMessage(cleanupError)}`);
-                pending.errors.push(cleanupError);
-                return finishCaptureStartFailed(startAttempts);
+                pending.cleanupErrors.push(cleanupError);
+                return finishCaptureStartFailed(err, startAttempts);
             }
             if (captureStartGeneration !== startGeneration) {
-                const startupErrorIndex = pending.errors.indexOf(err);
-                if (startupErrorIndex >= 0) pending.errors.splice(startupErrorIndex, 1);
                 pending.controller.abort(new CaptureStartCancelledError('Capture cancelled before commit'));
                 debugLog(`Capture start abandoned before commit (attemptId=${captureAttemptId || 'none'})`);
                 return false;
@@ -3155,7 +3151,6 @@ async function startIntegratedCapture(rawCaptureRequest, options = {}) {
                 return true;
             } catch (retryError) {
                 const secondFailure = readWgcCaptureStartFailure(retryError, 2);
-                pending.errors.push(retryError);
                 if (secondFailure) {
                     startAttempts.push(secondFailure);
                 }
@@ -3163,17 +3158,16 @@ async function startIntegratedCapture(rawCaptureRequest, options = {}) {
                     await resetAfterFailedStartAttempt('retry-start-failure');
                 } catch (cleanupError) {
                     debugLog(`Capture failed-start cleanup failed after retry: ${errorMessage(cleanupError)}`);
-                    pending.errors.push(cleanupError);
+                    pending.cleanupErrors.push(cleanupError);
                 }
                 debugLog(`Failed to start capture after retry: attempts=${JSON.stringify(startAttempts)}`);
-                return finishCaptureStartFailed(startAttempts);
+                return finishCaptureStartFailed(retryError, startAttempts);
             }
         }
         debugLog(`Failed to start capture: ${errorMessage(err)}`);
-        return finishCaptureStartFailed([]);
+        return finishCaptureStartFailed(err, []);
     }
     } catch (error) {
-        pending.errors.push(error);
         sendCaptureError('CAPTURE_START_FAILED', errorMessage(error));
         return false;
     } finally {
@@ -3188,25 +3182,24 @@ async function startIntegratedCapture(rawCaptureRequest, options = {}) {
                     await stopNativeCapture(captureAddon);
                     pending.captureSetupAttempted = false;
                 } catch (error) {
-                    pending.errors.push(new Error(`Capture ${captureAttemptId} native cleanup failed: ${errorMessage(error)}`, { cause: error }));
+                    pending.cleanupErrors.push(new Error(`Capture ${captureAttemptId} native cleanup failed: ${errorMessage(error)}`, { cause: error }));
                 }
             }
             if (pending.sinkRetirement) {
                 const error = await pending.sinkRetirement;
-                if (error) pending.errors.push(new Error(`Capture ${captureAttemptId} sink cleanup failed: ${errorMessage(error)}`, { cause: error }));
+                if (error) pending.cleanupErrors.push(new Error(`Capture ${captureAttemptId} sink cleanup failed: ${errorMessage(error)}`, { cause: error }));
             }
             if (portalSession) {
                 try {
                     await portalSession.close();
                     if (activeLinuxPortalSession === portalSession) activeLinuxPortalSession = null;
                 } catch (error) {
-                    pending.errors.push(error);
+                    pending.cleanupErrors.push(error);
                 }
             }
         }
-        if (pending.committed) pending.errors.length = 0;
-        if (pending.errors.length) {
-            sendCaptureError('CAPTURE_START_FAILED', pending.errors.map(errorMessage).join('; '));
+        if (pending.cleanupErrors.length) {
+            log('error', `Capture rollback failed: ${pending.cleanupErrors.map(errorMessage).join('; ')}`);
         } else if (pendingCaptureStart === pending) {
             pendingCaptureStart = null;
         }
@@ -3260,7 +3253,7 @@ function stopIntegratedCapture(reason = 'stop-request') {
         publicSettled = true;
         stopDiagnostic('exception', 'stop', 'failed');
         sendError(error.code ?? 'CAPTURE_STOP_FAILED', error.message, {
-            attemptId: stoppedAttemptId,
+            command: 'stopCapture', attemptId: stoppedAttemptId,
             ...(error.nativeRetirement ? { nativeRetirement: error.nativeRetirement } : {})
         });
         rejectPublic(error);
@@ -3270,8 +3263,8 @@ function stopIntegratedCapture(reason = 'stop-request') {
         if (pending) {
             stopDiagnostic('pending', 'start-join');
             await pending.done;
-            stopDiagnostic('complete', 'start-join', pending.errors.length ? 'failed' : 'settled');
-            errors.push(...pending.errors);
+            stopDiagnostic('complete', 'start-join', pending.cleanupErrors.length ? 'failed' : 'settled');
+            errors.push(...pending.cleanupErrors);
         }
         if (wasCapturing) {
             try {
@@ -3376,7 +3369,7 @@ function stopIntegratedCapture(reason = 'stop-request') {
         if (errors.length) {
             const error = new AggregateError(errors, errors.map(errorMessage).join('; '));
             failPublic(error);
-            if (errors.some((failure) => failure.nativeRetirement?.pending !== true)) throw error;
+            if (!wasCapturing || errors.some((failure) => failure.nativeRetirement?.pending !== true)) throw error;
         }
         sendToMain('capture-stopped', {
             reason,
@@ -4350,7 +4343,7 @@ async function handleMessage(messageEvent) {
             return;
         }
         sendError('MESSAGE_HANDLER_ERROR', `Error handling ${type}: ${err.message}`,
-            ['startCapture', 'stopCapture'].includes(type) ? { attemptId: payload?.attemptId } : {});
+            ['startCapture', 'stopCapture'].includes(type) ? { command: type, attemptId: payload?.attemptId } : {});
     }
 }
 

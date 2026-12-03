@@ -614,7 +614,7 @@ class LinuxPortalScreenCastSession {
             try {
                 await terminatePortalHelper(child, Number.isInteger(duplicatedFd) && duplicatedFd >= 0 ? duplicatedFd : null, exited);
             } catch (cleanupError) {
-                throw new AggregateError([error, cleanupError], `${error.message}; ${cleanupError.message}`);
+                throw new SuppressedError(cleanupError, error, `${error.message}; ${cleanupError.message}`);
             }
             throw error;
         } finally {
