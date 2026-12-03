@@ -572,15 +572,24 @@ class Room extends EventEmitter {
         return await this._closeSettlement;
     }
 
+    fenceMediaAdmission() {
+        this._screenShareWatch.fenceRoomAdmission();
+        for (const peer of this._peers.values()) peer.retiring = true;
+        this._cancelConsumerFanoutRetries(() => true);
+    }
+
     async _closeRuntime() {
         logger.debug('Closing room with ghost peer cleanup');
         this._closed = true;
-        this._cancelConsumerFanoutRetries(() => true);
-        this._screenShareWatch.fenceRoomAdmission();
         const failures = [];
-        for (const peer of this._peers.values()) peer.retiring = true;
+        try {
+            this.fenceMediaAdmission();
+        } catch (error) {
+            failures.push(error);
+        }
 
-        await Promise.all([...this._consumerFanoutPending].map((entry) => entry.settlement));
+        const fanout = await Promise.allSettled([...this._consumerFanoutPending].map((entry) => entry.settlement));
+        failures.push(...fanout.filter(result => result.status === 'rejected').map(result => result.reason));
 
         try {
             await this._mediaProducer.closeAllProducers();

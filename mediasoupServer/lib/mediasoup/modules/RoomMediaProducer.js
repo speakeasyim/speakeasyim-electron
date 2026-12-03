@@ -3,6 +3,7 @@ import { projectPublicProducerAppData } from '../../../../shared/mediaProduceCon
 import { recordMediaResourceEvent, readMediaResourceEvents } from '../mediaResourceDiagnostics.js';
 // RoomMediaProducer.js - Media production and data channel management
 import Logger from '../../Logger.js';
+import runtime from '../../../serverRuntime.js';
 import { broadcastRoomsChanged } from '../../socketMessageUtils.js';
 import h264ProfileLevelId from 'h264-profile-level-id';
 import { errors } from 'mediasoup';
@@ -390,7 +391,7 @@ export class RoomMediaProducer {
     }
 
     _scheduleDirectoryRefresh(producer, state) {
-        if (this._roomCore.isCallRoom || producer.appData?.share !== true || producer.kind !== 'video') {
+        if (runtime.servingRuntimeDraining || this._roomCore.isCallRoom || producer.appData?.share !== true || producer.kind !== 'video') {
             return;
         }
         this._trackTask(broadcastRoomsChanged({}), 'Screen share directory refresh failed', {

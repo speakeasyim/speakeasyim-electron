@@ -49,7 +49,7 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import fastifyMultipart from '@fastify/multipart';
 import Room from './lib/mediasoup/room.js';
-import { allRooms } from './lib/mediasoup/roomManager.js';
+import { allRooms, retainedResourceRooms } from './lib/mediasoup/roomManager.js';
 import roomsDb from './lib/roomsDb.js';
 
 import fastifyCors from '@fastify/cors';
@@ -378,6 +378,11 @@ async function shutdownServerResources(reason) {
             const results = await Promise.allSettled(tasks.map(task => Promise.resolve().then(task)));
             for (const result of results) if (result.status === 'rejected') errors.add(result.reason);
         };
+        // Mediasoup also handles SIGTERM synchronously and closes every producer.
+        for (const room of retainedResourceRooms) {
+            try { room.fenceMediaAdmission(); }
+            catch (error) { errors.add(error); }
+        }
         clearInterval(runtime.webSocketHeartbeat);
         runtime.webSocketHeartbeat = null;
         await collect([
@@ -391,6 +396,7 @@ async function shutdownServerResources(reason) {
             () => runtime.fastify?.close()
         ]);
         await collect([joinAuthenticatedSocketFinalizations]);
+        await collect(Array.from(retainedResourceRooms, room => () => room.close()));
         if (!runtime.servingRuntimeOwnershipLost && isRoomAuthorityRuntimeUninitialized()) {
             unresolved = [];
         } else if (!runtime.servingRuntimeOwnershipLost) {

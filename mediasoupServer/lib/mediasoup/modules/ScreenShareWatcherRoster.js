@@ -176,6 +176,12 @@ export class ScreenShareWatcherRoster {
         return { changed: true };
     }
 
+    clear() {
+        this._sessionsByProducer.clear();
+        this._sequenceByProducer.clear();
+        this._producerByGhostPeer.clear();
+    }
+
     _userHasSession(sessions, userId) {
         for (const session of sessions.values()) {
             if (session.userId === userId) {
