@@ -465,9 +465,9 @@ export class RecoverySecurityPanel {
 
         const toolbar = document.createElement('div');
         toolbar.className = 'e2ee-recovery-actions';
-        toolbar.appendChild(this._createActionButton('refresh', 'Refresh'));
+        toolbar.appendChild(this._createActionButton('refresh', 'Refresh recovery status'));
         if (this.isSetupPromptVisible()) {
-            toolbar.appendChild(this._createActionButton('dismiss', 'Dismiss'));
+            toolbar.appendChild(this._createActionButton('dismiss', 'Dismiss recovery setup reminder'));
         }
         const { attempt, custodyUnavailable } = this._recoveryBackupManager().getState();
         if (custodyUnavailable) {
@@ -631,8 +631,8 @@ export class RecoverySecurityPanel {
             if (consent.consentState === 'pending') {
                 const actions = document.createElement('div');
                 actions.className = 'e2ee-recovery-actions';
-                actions.appendChild(this._createConsentButton('accept-consent', 'Accept', consent.consentId));
-                actions.appendChild(this._createConsentButton('reject-consent', 'Reject', consent.consentId));
+                actions.appendChild(this._createConsentButton('accept-consent', `Accept ${primary.textContent}`, consent.consentId));
+                actions.appendChild(this._createConsentButton('reject-consent', `Reject ${primary.textContent}`, consent.consentId));
                 row.appendChild(actions);
             }
             section.appendChild(row);
@@ -855,7 +855,7 @@ export class RecoverySecurityPanel {
         const label = document.createElement('label');
         label.className = 'e2ee-recovery-field';
         const text = document.createElement('span');
-        text.textContent = 'Record';
+        text.textContent = 'Recovery backup';
         const select = document.createElement('select');
         select.dataset.e2eeRecoveryField = 'restoreRecordId';
         for (const record of this._metadata.records) {

@@ -6,6 +6,7 @@
  * - Screen share volume control (right-click on screen share element)
  * - Global Cut/Copy/Paste/Select All (right-click anywhere)
  */
+import { renderPeerMuteButton } from './renderPeerMuteButton.js';
 import { isExpectedPreconditionError } from '../client-v2/shared/preconditionErrorCodes.js';
 
 import {
@@ -331,14 +332,16 @@ export class ContextMenuManager {
 
     _showVolumeMenu(title, volumePercent) {
         this._menuHeader.textContent = title;
+        this._volumeSlider.setAttribute('aria-label', title);
         this._volumeSlider.max = '200';
         this._volumeSlider.value = String(volumePercent);
         this._volumePercent.textContent = `${volumePercent}%`;
         this._renderMenu([this._menuHeader, this._volumeContainer]);
     }
 
-    _showScreenShareMenu(producerId, volumePercent) {
-        this._menuHeader.textContent = 'Screen Share';
+    _showScreenShareMenu(producerId, volumePercent, streamLabel) {
+        this._menuHeader.textContent = streamLabel;
+        this._volumeSlider.setAttribute('aria-label', `Volume for ${streamLabel}`);
         this._volumeSlider.max = '100';
         this._volumeSlider.value = String(volumePercent);
         this._volumePercent.textContent = `${volumePercent}%`;
@@ -359,22 +362,6 @@ export class ContextMenuManager {
             menuItems.push(this._separatorElement, this._screenShareControlsContainer);
         }
         this._renderMenu(menuItems);
-    }
-
-    _setPeerMuteButtonIcon(buttonElement, isMuted) {
-        if (!buttonElement) {
-            return;
-        }
-
-        const nextSvg = isMuted
-            ? buttonElement.dataset.mutedSvg
-            : buttonElement.dataset.unmutedSvg;
-
-        if (typeof nextSvg === 'string' && nextSvg.length > 0) {
-            buttonElement.innerHTML = nextSvg;
-        }
-
-        buttonElement.dataset.isMuted = isMuted ? 'true' : 'false';
     }
 
     _setMenuControlInteractionState(active) {
@@ -527,7 +514,7 @@ export class ContextMenuManager {
         this._closeMenu();
 
         // Determine context type based on click target
-        const peerElement = event.target.closest('[data-peer-id]');
+        const peerElement = event.target.closest('.room-peer-item');
         const screenShareElement = event.target.closest('.remote-item[data-producer-id]');
         const roomElement = event.target.closest('[data-room-id]');
         const isEditable = this._isEditable(event.target);
@@ -652,7 +639,8 @@ export class ContextMenuManager {
         const volumePercent = Math.round(settings.volumeLevel * 100);
 
         this._activeContext = { type: 'peer', peerId, userId };
-        this._showVolumeMenu('Volume', volumePercent);
+        const displayName = peerElement.querySelector('.room-peer-name').textContent;
+        this._showVolumeMenu(`Volume for ${displayName}`, volumePercent);
         this._showMenu(event.clientX, event.clientY);
     }
 
@@ -666,7 +654,7 @@ export class ContextMenuManager {
         const volumePercent = isMuted ? 0 : Math.round(currentVolume * 100);
 
         this._activeContext = { type: 'screenShare', producerId, streamKey };
-        this._showScreenShareMenu(producerId, volumePercent);
+        this._showScreenShareMenu(producerId, volumePercent, screenShareElement.querySelector('.stream-info').textContent);
         this._showMenu(event.clientX, event.clientY);
     }
 
@@ -852,7 +840,7 @@ export class ContextMenuManager {
             const settings = resolvedUserId && serverProfileId
                 ? this.getUserVolumeManager()?.getUserVolume({ serverProfileId, userId: resolvedUserId })
                 : null;
-            this._setPeerMuteButtonIcon(muteButton, settings?.isMuted === true);
+            renderPeerMuteButton(muteButton, settings?.isMuted === true);
         }
     }
 

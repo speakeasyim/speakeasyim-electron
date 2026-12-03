@@ -1297,12 +1297,14 @@ export class DeviceLinkingManager {
             approve.dataset.e2eeLinkAction = 'approve';
             approve.dataset.requestId = request.requestId;
             approve.textContent = 'Approve';
+            approve.ariaLabel = `Approve link request from ${label.textContent}`;
             approve.disabled = true;
             const comparison = document.createElement('p');
             const matchLabel = document.createElement('label');
             const match = document.createElement('input');
             match.type = 'checkbox';
             match.checked = false;
+            match.ariaLabel = `The codes match on ${label.textContent} and this device`;
             matchLabel.append(match, document.createTextNode('The codes match'));
             const admission = document.createElement('p');
             const deciding = this._pendingLinkDecisions.has(request.requestId);
@@ -1331,6 +1333,7 @@ export class DeviceLinkingManager {
             reject.dataset.e2eeLinkAction = 'reject';
             reject.dataset.requestId = request.requestId;
             reject.textContent = 'Reject';
+            reject.ariaLabel = `Reject link request from ${label.textContent}`;
             reject.disabled = deciding || this._state.setupDisposition !== 'ready';
             actions.append(approve, reject);
             row.append(details, actions);
@@ -1525,6 +1528,7 @@ export class DeviceLinkingManager {
                 revoke.dataset.deviceId = device.deviceId;
                 revoke.disabled = this._state.setupDisposition !== 'ready';
                 revoke.textContent = 'Untrust device';
+                revoke.ariaLabel = `Untrust device ${label.textContent}`;
                 actions.appendChild(revoke);
                 row.appendChild(actions);
             }

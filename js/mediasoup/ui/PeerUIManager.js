@@ -1,3 +1,4 @@
+import { renderPeerMuteButton } from '../../ui/renderPeerMuteButton.js';
 import { describeVoiceCommandResult } from '../../client-v2/shared/commandResultCopy.js';
 import { isMediaOperationRefusal, mediaRefusalMessage } from '../../../shared/mediaOperationRefusalContract.mjs';
 import { EventEmitter } from '../core/EventEmitter.js';
@@ -185,11 +186,12 @@ export class PeerUIManager extends EventEmitter {
         return avatarElement;
     }
 
-    _createPeerActionButton({ className, dataset = {}, title, svgIcon }) {
+    _createPeerActionButton({ className, dataset = {}, title = '', svgIcon = '' }) {
         const button = document.createElement('button');
         button.className = className;
         button.type = 'button';
         button.title = title;
+        button.setAttribute('aria-label', title);
         button.innerHTML = svgIcon;
         button.dataset.clientV2Owner = RENDERED_ROOM_OWNER;
         button.dataset.peerActionClickOwner = 'room-ui-manager-document-bubble';
@@ -199,27 +201,6 @@ export class PeerUIManager extends EventEmitter {
         }
 
         return button;
-    }
-
-    _getMuteButtonSvg(isMuted) {
-        const icon = isMuted ? 'speaker-muted' : 'speaker';
-        return `<svg class="pixel-icon" viewBox="0 0 12 12" aria-hidden="true"><use href="#icon-${icon}"/></svg>`;
-    }
-
-    _setMuteButtonIcon(buttonElement, isMuted) {
-        if (!buttonElement) {
-            return;
-        }
-
-        const nextSvg = isMuted
-            ? (buttonElement.dataset.mutedSvg || this._getMuteButtonSvg(true))
-            : (buttonElement.dataset.unmutedSvg || this._getMuteButtonSvg(false));
-
-        if (buttonElement.innerHTML !== nextSvg) {
-            buttonElement.innerHTML = nextSvg;
-        }
-
-        buttonElement.dataset.isMuted = isMuted ? 'true' : 'false';
     }
 
     _resolvePeerUserId(peerId, sourceElement = null) {
@@ -379,9 +360,6 @@ export class PeerUIManager extends EventEmitter {
         const savedSettings = userId
             ? (this.getUserVolume(userId) || { volumeLevel: 1.0, isMuted: false })
             : { volumeLevel: 1.0, isMuted: false };
-        const mutedSvg = this._getMuteButtonSvg(true);
-        const unmutedSvg = this._getMuteButtonSvg(false);
-
         this.logger.client.debug(`[PeerUIManager] Using cached volume for user ${userId}: ${savedSettings.volumeLevel}, muted: ${savedSettings.isMuted}`);
 
         const controls = document.createElement('span');
@@ -398,7 +376,7 @@ export class PeerUIManager extends EventEmitter {
                     watchRoomId: effectiveRoomId,
                     roomName: roomName || ''
                 },
-                title: 'Watch Screen Share',
+                title: `Watch ${displayName}'s screen share`,
                 svgIcon: '<svg class="pixel-icon" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M2 1H10V2H11V10H10V11H2V10H1V2H2V1ZM2 3V9H10V3H2Z" fill="currentColor"/><path d="M5 4H7V5H5V4ZM4 5H5V6H4V5ZM7 5H8V6H7V5ZM3 6H4V7H3V6ZM8 6H9V7H8V6ZM5 6H7V8H5V6ZM4 7H5V8H4V7ZM7 7H8V8H7V7Z" fill="currentColor"/></svg>'
             }));
         });
@@ -411,25 +389,17 @@ export class PeerUIManager extends EventEmitter {
                     peerId,
                     peerDisplayName: displayName
                 },
-                title: 'Watch Webcam',
+                title: `Watch ${displayName}'s webcam`,
                 svgIcon: '<svg class="pixel-icon" aria-hidden="true" viewBox="0 0 12 12"><use href="#icon-camera"/></svg>'
             }));
         });
 
-        controls.appendChild(this._createPeerActionButton({
+        const muteButton = this._createPeerActionButton({
             className: 'mute-button',
-            dataset: {
-                peerId,
-                userId: normalizedUserId,
-                mutedSvg,
-                unmutedSvg,
-                isMuted: savedSettings.isMuted ? 'true' : 'false'
-            },
-            title: 'Click to mute/unmute, right-click for volume',
-            svgIcon: savedSettings.isMuted
-                ? mutedSvg
-                : unmutedSvg
-        }));
+            dataset: { peerId, userId: normalizedUserId, peerDisplayName: displayName }
+        });
+        renderPeerMuteButton(muteButton, savedSettings.isMuted);
+        controls.appendChild(muteButton);
 
         return controls;
     }
@@ -567,7 +537,7 @@ export class PeerUIManager extends EventEmitter {
             const requestedMuted = buttonElement?.dataset?.isMuted !== 'true';
             const appliedMuted = this.togglePeerMute(peerId, requestedMuted);
             const isMuted = typeof appliedMuted === 'boolean' ? appliedMuted : requestedMuted;
-            this._setMuteButtonIcon(buttonElement, isMuted);
+            renderPeerMuteButton(buttonElement, isMuted);
             this.emit('peerMuteToggled', { peerId, isMuted });
             return;
         }
@@ -576,7 +546,7 @@ export class PeerUIManager extends EventEmitter {
         const isMuted = !settings.isMuted;
         this._applyToActivePersonPeers(userId, (activePeerId) => this.togglePeerMute(activePeerId, isMuted));
         for (const button of document.querySelectorAll('.mute-button[data-user-id]')) {
-            if (button.dataset.userId === userId) this._setMuteButtonIcon(button, isMuted);
+            if (button.dataset.userId === userId) renderPeerMuteButton(button, isMuted);
         }
         await this._persistUserVolume(userId, settings.volumeLevel, isMuted, buttonElement);
         this.emit('peerMuteToggled', { peerId, isMuted });
@@ -607,6 +577,7 @@ export class PeerUIManager extends EventEmitter {
             const retry = document.createElement('button');
             retry.type = 'button';
             retry.textContent = 'Retry';
+            retry.setAttribute('aria-label', `Retry saving ${settingName} for ${buttonElement.dataset.peerDisplayName}`);
             retry.addEventListener('click', () => {
                 const current = this.getUserVolume(userId);
                 this._persistUserVolume(userId, current.volumeLevel, current.isMuted, buttonElement, settingName).catch((retryError) => {

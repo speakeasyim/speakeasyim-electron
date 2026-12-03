@@ -546,6 +546,7 @@ export class FileUploadHandler {
         cancelButton.className = 'upload-cancel';
         cancelButton.type = 'button';
         cancelButton.textContent = '✕';
+        cancelButton.setAttribute('aria-label', `Cancel upload of ${filename}`);
         cancelButton.addEventListener('click', () => {
             this.cancelUpload(uploadId);
         });

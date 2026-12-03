@@ -613,6 +613,14 @@ export class RenderedRoomOwner extends EventEmitter {
     }
 
     renderVoiceMediaState() {
+        const description = document.getElementById('streamsEmptyDescription');
+        if (description) {
+            const voice = this._getClientV2VoiceState();
+            const hint = voice.activeRoomId && voice.state === 'joined' && !voice.hiddenRoom
+                ? 'Share your screen or wait for someone in this voice room to share theirs.'
+                : "Join a voice room and share your screen, or watch someone else's share.";
+            if (description.textContent !== hint) description.textContent = hint;
+        }
         const activeRoomId = normalizeString(this._getCurrentRoomId());
 
         document.querySelectorAll('.room-row').forEach((rowElement) => {
