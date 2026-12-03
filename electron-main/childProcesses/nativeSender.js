@@ -935,7 +935,7 @@ function createNativeSenderController({
                         code: payload.code,
                         message: payload.message
                     } : {}),
-                    ...(originalType === 'capture-stopped' ? { captureStopSnapshot: payload?.captureStopSnapshot } : {})
+                    ...(originalType === 'capture-stopped' ? { command: 'stopCapture', captureStopSnapshot: payload?.captureStopSnapshot } : {})
                 };
                 return;
             }
@@ -1359,7 +1359,7 @@ function createNativeSenderController({
                     { type: 'stopCapture', payload: { attemptId } }, NATIVE_SENDER_CAPTURE_STOP_WAIT_MS,
                     'Capture stop acknowledgement timed out after 5000ms', (message) => {
                         if (message.payload?.attemptId !== attemptId) return null;
-                        if (message.type === 'error') {
+                        if (message.type === 'error' && message.payload.command === 'stopCapture') {
                             const error = new Error(message.payload.message);
                             error.code = message.payload.code;
                             error.nativeRetirement = message.payload.nativeRetirement;
