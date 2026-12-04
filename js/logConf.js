@@ -263,11 +263,7 @@ export function createAppLogger(dependencies = {}) {
         }
 
         if (shouldWriteFile) {
-            if (source === 'mediasoup') {
-                electronBridge.logToFile(formattedMessage, 'mediasoup');
-            } else {
-                electronBridge.logToFile(formattedMessage);
-            }
+            electronBridge.logToFile(formattedMessage, source === 'mediasoup' ? 'mediasoup' : 'renderer');
         }
     }
 
@@ -279,7 +275,7 @@ export function createAppLogger(dependencies = {}) {
         consoleObject.log(announcement);
         const electronBridge = dependencies.getElectronBridge();
         if (electronBridge && typeof electronBridge.logToFile === 'function') {
-            electronBridge.logToFile(announcement);
+            electronBridge.logToFile(announcement, 'renderer');
         }
     }
 

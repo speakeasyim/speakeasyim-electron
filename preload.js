@@ -2,27 +2,93 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 let bootstrapCompletion = null;
-let pendingLogRecords = [];
 
-function flushLogRecords() {
-    if (pendingLogRecords.length === 0) return;
+const MAX_PENDING_LOG_BYTES = 1024 * 1024;
+const MAX_PENDING_LOG_RECORDS = 8192;
+const LOG_BATCH_BYTES = 64 * 1024;
+const LOG_BATCH_RECORDS = 128;
+let pendingLogRecords = [];
+let pendingLogBytes = 0;
+let droppedLogRecords = 0;
+let logFlushTimer = null;
+let logBatchInFlight = false;
+let fileLoggingClosed = false;
+
+function takeLogBatch() {
     const records = pendingLogRecords;
+    if (droppedLogRecords) {
+        records.push({ message: `[RendererLog] File log entries dropped: ${droppedLogRecords}`, logType: 'renderer' });
+    }
     pendingLogRecords = [];
-    ipcRenderer.send('log-to-file', records);
+    pendingLogBytes = 0;
+    droppedLogRecords = 0;
+    return records;
+}
+
+async function flushLogBatch() {
+    clearTimeout(logFlushTimer);
+    logFlushTimer = null;
+    logBatchInFlight = true;
+    const unconfirmed = pendingLogRecords.length + droppedLogRecords;
+    const records = takeLogBatch();
+    try {
+        await ipcRenderer.invoke('log-to-file', records);
+    } catch (error) {
+        droppedLogRecords += unconfirmed;
+        console.error(`[RendererLog] Could not confirm delivery of ${records.length} file log records`, error);
+        if (!pendingLogRecords.length) return;
+    } finally {
+        logBatchInFlight = false;
+    }
+    scheduleLogFlush();
+}
+
+function scheduleLogFlush() {
+    if (fileLoggingClosed || logBatchInFlight) return;
+    if (pendingLogBytes >= LOG_BATCH_BYTES || pendingLogRecords.length >= LOG_BATCH_RECORDS) {
+        void flushLogBatch();
+    } else if (logFlushTimer === null && (pendingLogRecords.length || droppedLogRecords)) {
+        logFlushTimer = setTimeout(flushLogBatch, 16);
+    }
+}
+
+function sendLogBatchSync(records) {
+    if (!ipcRenderer.sendSync('log-to-file', records)) {
+        throw new Error(`[RendererLog] Main rejected the batch of ${records.length} file log records`);
+    }
 }
 
 function logToFile(message, logType) {
-    const needsFlush = pendingLogRecords.length === 0;
+    if (typeof message !== 'string' || (logType !== 'renderer' && logType !== 'mediasoup')) {
+        throw new TypeError('Invalid renderer file log record');
+    }
+    const bytes = message.length * 2; // Upper bound for the UTF-16 message in memory.
+    if (!fileLoggingClosed && logBatchInFlight
+        && (pendingLogBytes + bytes > MAX_PENDING_LOG_BYTES || pendingLogRecords.length >= MAX_PENDING_LOG_RECORDS)) {
+        droppedLogRecords++;
+        return;
+    }
     pendingLogRecords.push({ message, logType });
-    if (needsFlush) queueMicrotask(flushLogRecords);
+    pendingLogBytes += bytes;
+    if (fileLoggingClosed) sendLogBatchSync(takeLogBatch());
+    else scheduleLogFlush();
+}
+
+function closeFileLogging(event) {
+    if (fileLoggingClosed) return;
+    fileLoggingClosed = !event.persisted;
+    clearTimeout(logFlushTimer);
+    logFlushTimer = null;
+    const records = takeLogBatch();
+    // Even an empty sync batch orders shutdown behind an outstanding invoke.
+    if (records.length || logBatchInFlight) sendLogBatchSync(records);
 }
 
 if (process.type === 'renderer') {
     process.once('loaded', () => {
-        window.addEventListener('pagehide', flushLogRecords);
+        window.addEventListener('pagehide', closeFileLogging);
     });
 }
-
 
 function completeAppBootstrap() {
     if (!bootstrapCompletion) {
