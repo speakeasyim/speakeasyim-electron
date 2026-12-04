@@ -1,8 +1,10 @@
+import { DEFAULT_WIN_ACME_RELATIVE_PATH } from '../../mediasoupServer/lib/selfHosted/windowsAcmeClient.js';
+import { finishWindowsConfigurationPublication } from '../../mediasoupServer/lib/selfHosted/windowsConfigurationPublication.js';
 import { spawn, execFileSync } from 'child_process';
 import path from 'path';
 import readline from 'readline/promises';
 import { fileURLToPath, pathToFileURL } from 'url';
-import { resolveDefaultRootOverrides } from '../../mediasoupServer/lib/selfHosted/packagedRuntime.js';
+import { bootstrapPackagedSelfHost, getDefaultRuntimeProfilePath, loadPackagedRuntimeProfile, resolveDefaultRootOverrides } from '../../mediasoupServer/lib/selfHosted/packagedRuntime.js';
 import { readSavedBootstrapState } from '../../mediasoupServer/lib/selfHostedBootstrap.js';
 import { getSelfHostedRuntimePaths, SELF_HOST_FLAG_ENV_KEY, SELF_HOST_HOME_ENV_KEY } from '../../mediasoupServer/lib/selfHostedRuntimePaths.js';
 
@@ -284,8 +286,9 @@ function runCommand(command, args) {
     });
 
     child.on('error', reject);
-    child.on('exit', (code) => {
-      resolve(code ?? 0);
+    child.on('exit', (code, signal) => {
+      if (signal) reject(new Error(`Windows setup was interrupted by ${signal}`));
+      else resolve(code);
     });
   });
 }
@@ -330,9 +333,31 @@ async function main() {
   const powershellBin = trimString(args['powershell-bin'] || args.powershellBin) || 'powershell.exe';
   const serviceName = trimString(args['service-name']) || 'SpeakeasySelfHost';
   const roots = resolveWindowsInstallRoots(args, { execFileSync, env: process.env, serviceName });
+  if (!args['validate-configuration'] && !args['upgrade-publication']) {
+    finishWindowsConfigurationPublication(roots.dataRoot, 'recover-bootstrap');
+  }
   const savedState = readSavedInstallState(roots.dataRoot);
+  if ((args['validate-configuration'] || args['upgrade-publication']) && !savedState) {
+    throw new Error('The saved community configuration is missing');
+  }
   const inputs = await collectInputs(args, savedState, roots);
+  if (args['validate-configuration']) {
+    await bootstrapPackagedSelfHost({
+      ...inputs,
+      validateOnly: true,
+      profile: loadPackagedRuntimeProfile(getDefaultRuntimeProfilePath('windows')),
+      serviceName,
+      installRoot: roots.installRoot,
+      dataRoot: roots.dataRoot,
+      appRoot: path.join(roots.installRoot, 'app'),
+      windowsAcmeTemplatePath: path.join(roots.installRoot, 'next', DEFAULT_WIN_ACME_RELATIVE_PATH),
+      autoMapRequested: inputs.routerAutoMapRequested
+    });
+    return;
+  }
   const powershellArgs = buildPowerShellArgs(wrapperPath, inputs, { configureFirewall: args['configure-firewall'] === true });
+
+  if (args['upgrade-publication']) powershellArgs.push('-UpgradePublication');
 
   if (args.json) {
     console.log(JSON.stringify({

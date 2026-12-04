@@ -728,10 +728,16 @@ export function prepareWindowsAcmeRuntimeBundle(options = {}) {
   const templateRoot = normalizePath(options.templateRoot, 'templateRoot');
   const runtimeRoot = normalizePath(options.runtimeRoot, 'runtimeRoot');
   const templateExecutablePath = path.join(templateRoot, DEFAULT_WIN_ACME_EXECUTABLE_NAME);
-  const runtimeExecutablePath = stageVerifiedWindowsAcmeBundle(templateRoot, templateExecutablePath, runtimeRoot);
+  const destination = options.stage ? options.stage(runtimeRoot, true) : runtimeRoot;
+  stageVerifiedWindowsAcmeBundle(templateRoot, templateExecutablePath, destination);
 
   const settingsPath = path.resolve(options.settingsPath || path.join(runtimeRoot, DEFAULT_WIN_ACME_SETTINGS_NAME));
-  const settingsResult = writeWindowsAcmeSettingsFile(settingsPath, {
+  const relativeSettings = path.relative(runtimeRoot, settingsPath);
+  const inBundle = !path.isAbsolute(relativeSettings) && relativeSettings.split(path.sep)[0] !== '..';
+  let settingsDestination = settingsPath;
+  if (inBundle) settingsDestination = path.join(destination, relativeSettings);
+  else if (options.stage) settingsDestination = options.stage(settingsPath);
+  const settingsResult = writeWindowsAcmeSettingsFile(settingsDestination, {
     clientName: options.clientName,
     configurationPath: options.configurationPath,
     logPath: options.logPath,
@@ -741,8 +747,8 @@ export function prepareWindowsAcmeRuntimeBundle(options = {}) {
   return {
     templateRoot,
     runtimeRoot,
-    executablePath: runtimeExecutablePath,
-    settingsPath: settingsResult.settingsPath,
+    executablePath: path.join(runtimeRoot, DEFAULT_WIN_ACME_EXECUTABLE_NAME),
+    settingsPath,
     settings: settingsResult.settings
   };
 }

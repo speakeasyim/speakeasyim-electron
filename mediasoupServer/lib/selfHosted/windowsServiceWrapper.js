@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'child_process';
 
 const DEFAULT_WINSW_VERSION = 'v2.12.0';
@@ -34,9 +34,99 @@ function toWinSwStartMode(startMode) {
       return 'Boot';
     case 'system':
       return 'System';
-    default:
+    case '':
+    case 'automatic':
+    case 'delayed-automatic':
       return 'Automatic';
+    default:
+      throw new Error('Unknown Windows service start mode: ' + startMode);
   }
+}
+
+function serviceCommand(command, args, run) {
+  const result = run(command, args, { encoding: 'utf8', windowsHide: true });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`${command} ${args[0]} failed (${result.status}): ${result.stderr ?? ''} ${result.stdout ?? ''}`);
+  return result.stdout;
+}
+
+export function queryWindowsService(name, run = spawnSync) {
+  const state = run('sc.exe', ['query', name], { encoding: 'utf8', windowsHide: true });
+  if (state.status === 1060) return { registered: false, running: false, startMode: null };
+  if (state.error) throw state.error;
+  if (state.status !== 0) throw new Error(`Windows service query failed (${state.status}): ${state.stdout}`);
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    '$name = $env:SPEAKEASY_SERVICE_QUERY_NAME',
+    "$configuration = Get-ItemProperty -LiteralPath ('HKLM:\\SYSTEM\\CurrentControlSet\\Services\\' + $name)",
+    '$service = Get-Service -Name ([System.Management.Automation.WildcardPattern]::Escape($name))',
+    '@{ state = [int]$service.Status; start = $configuration.Start; delayed = $configuration.DelayedAutoStart } | ConvertTo-Json -Compress'
+  ].join('\n');
+  const result = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8', windowsHide: true, env: { ...process.env, SPEAKEASY_SERVICE_QUERY_NAME: name }
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error('The Windows service startup policy could not be read: ' + result.stderr);
+  const { state: status, start, delayed } = JSON.parse(result.stdout);
+  const startMode = start === 2 && delayed === 1 ? 'delayed-automatic' : ['boot', 'system', 'automatic', 'manual', 'disabled'][start];
+  if (!Number.isInteger(status) || status < 1 || status > 7 || !startMode) throw new Error('Invalid Windows service state or startup policy');
+  return { registered: true, running: status !== 1, startMode };
+}
+
+function savedPolicyPath(root, name) {
+  return path.join(root, 'service', name + '.start-mode');
+}
+
+function readSavedStartMode(file) {
+  let startMode;
+  try {
+    startMode = fs.readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  if (!['boot', 'system', 'automatic', 'delayed-automatic', 'manual', 'disabled'].includes(startMode)) {
+    throw new Error('Invalid saved service startup policy at ' + file);
+  }
+  return startMode;
+}
+
+export function readWindowsServicePolicy(root, name, run = spawnSync) {
+  const service = queryWindowsService(name, run);
+  if (service.registered) return service;
+  return { ...service, startMode: readSavedStartMode(savedPolicyPath(root, name)) };
+}
+
+export function registerWindowsService(metadata, run = spawnSync) {
+  const { name, displayName, description } = metadata.service;
+  const { wrapperTemplatePath, wrapperExecutablePath } = metadata.registration.windows;
+  const service = queryWindowsService(name, run);
+  const saved = savedPolicyPath(metadata.paths.DATA_ROOT, name);
+  const savedMode = service.registered ? null : readSavedStartMode(saved);
+  if (savedMode && metadata.service.startMode !== savedMode) {
+    throw new Error('The saved startup policy changed. Run setup again.');
+  }
+  if (service.running) serviceCommand(wrapperExecutablePath, ['stopwait'], run);
+  const staged = wrapperExecutablePath + '.' + randomUUID() + '.tmp';
+  try {
+    fs.copyFileSync(wrapperTemplatePath, staged, fs.constants.COPYFILE_EXCL);
+    fs.renameSync(staged, wrapperExecutablePath);
+  } finally {
+    fs.rmSync(staged, { force: true });
+  }
+  if (service.registered) {
+    serviceCommand('sc.exe', ['config', name, 'binPath=', `"${wrapperExecutablePath}"`, 'DisplayName=', displayName], run);
+    serviceCommand('sc.exe', ['description', name, description], run);
+  } else {
+    serviceCommand(wrapperExecutablePath, ['install'], run);
+  }
+  const registered = queryWindowsService(name, run);
+  if (!registered.registered) throw new Error(`The Windows service ${name} is missing after registration`);
+  if (savedMode && registered.startMode !== savedMode) {
+    throw new Error('Service registration did not restore the saved startup policy.');
+  }
+  fs.rmSync(saved, { force: true });
+  return { serviceName: name, startAllowed: registered.startMode !== 'disabled', binPath: wrapperExecutablePath, wrapperExecutablePath };
 }
 
 function renderEnvironmentEntries(environment = {}) {
@@ -61,6 +151,7 @@ export function renderWindowsServiceWrapperXml(options = {}) {
   }
 
   lines.push(`  <startmode>${escapeXml(toWinSwStartMode(options.startMode))}</startmode>`);
+  if (options.startMode === 'delayed-automatic') lines.push('  <delayedAutoStart>true</delayedAutoStart>');
   lines.push('  <priority>Normal</priority>');
   lines.push('  <stoptimeout>15 sec</stoptimeout>');
   lines.push('  <stopparentprocessfirst>true</stopparentprocessfirst>');

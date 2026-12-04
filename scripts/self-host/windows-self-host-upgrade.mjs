@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import { readWindowsServicePolicy } from '../../mediasoupServer/lib/selfHosted/windowsServiceWrapper.js';
+import { finishWindowsConfigurationPublication, windowsConfigurationNeedsRestore, windowsConfigurationJournal } from '../../mediasoupServer/lib/selfHosted/windowsConfigurationPublication.js';
 import path from 'node:path';
 import https from 'node:https';
 import { spawnSync } from 'node:child_process';
@@ -161,7 +163,8 @@ function finish(context, outcome, message) {
 }
 
 function refuse(context, message) {
-  return finish(context, 'refused', `${message} The installed version was not changed. Run a complete repaired installer.`);
+  const release = exists(context, context.layout.app) ? 'The installed version was not changed.' : 'No version was installed. Your saved data was kept.';
+  return finish(context, 'refused', `${message} ${release} Run a complete repaired installer.`);
 }
 
 function runChild(context, label, command, args, options) {
@@ -212,6 +215,8 @@ export function validateStagedRelease(context) {
       return { ok: false, reason: `The new version is missing ${required}.` };
     }
   }
+  const staged = runReleaseBootstrap(context, context.layout.next, { register: false, start: false });
+  if (!staged.ok) return { ...staged, configurationRefused: true };
   const preflight = runWindowsMigrationPreflight(context, context.layout.next);
   if (!preflight.ok) {
     return preflight;
@@ -223,14 +228,16 @@ export function runReleaseBootstrap(context, root, { register, start }) {
   const files = releaseFiles(root);
   const child = runChild(context, 'setup', files.node, [
     files.bootstrap,
+    root === context.layout.next ? '--validate-configuration' : '--upgrade-publication',
     `--windows-install-root=${context.layout.installRoot}`,
     `--windows-data-root=${context.layout.dataRoot}`,
     `--service-name=${context.options.serviceName}`,
-    `--register-service=${register && !context.recovery.disabled}`,
+    `--register-service=${register}`,
     `--start-service=${start && !context.recovery.disabled}`
   ], { cwd: root });
   if (child.status !== 0) {
-    return { ok: false, reason: `Setup of ${root} exited ${child.detail}.` };
+    const reason = root === context.layout.next ? child.stderr.trim() : '';
+    return { ok: false, reason: reason || `Setup of ${root} exited ${child.detail}.` };
   }
   return { ok: true };
 }
@@ -255,7 +262,14 @@ function publishWindowsSwapJournal(context, journal) {
   log(context, `upgrade journal written: ${JSON.stringify(journal)}`);
 }
 
+function finishConfiguration(context, disposition) {
+  if (exists(context, windowsConfigurationJournal(context.layout.dataRoot))) {
+    finishWindowsConfigurationPublication(context.layout.dataRoot, disposition);
+  }
+}
+
 function removeJournal(context) {
+  finishConfiguration(context, 'commit');
   const healthy = context.recovery.healthy;
   context.recovery.healthy = false;
   const journal = context.recovery.journal;
@@ -571,6 +585,7 @@ export async function rollbackWindowsRelease(context, journal, reason) {
   if (!stopped.ok) {
     return finish(context, 'failed', `${reason} The new version could not be stopped, so the previous version was not restored. Stop the ${context.options.serviceName} service, then run the installer again; it resumes the interrupted upgrade.`);
   }
+  finishConfiguration(context, 'restore');
   const after = runWindowsMigrationPreflight(context, app);
   if (!after.ok || after.pending !== journal.pendingBefore) {
     publishWindowsSwapJournal(context, Object.freeze({ ...journal, state: 'stopped-after-migration' }));
@@ -634,7 +649,7 @@ async function resumeStoppedAfterMigration(context, journal) {
     : { finished: retried, note: null };
 }
 
-export async function recoverInterruptedWindowsUpgrade(context, journal) {
+export async function recoverInterruptedWindowsUpgrade(context, journal, serviceState) {
   const { app, previous, installRoot } = context.layout;
   const hasApp = exists(context, app);
   const hasPrevious = exists(context, previous);
@@ -643,10 +658,20 @@ export async function recoverInterruptedWindowsUpgrade(context, journal) {
   const serviceFailure = (service) => finish(context, 'failed', `An earlier upgrade was interrupted and left the previous version in ${app}, but ${service.reason}, so Speakeasy is not running. ${context.layout.journal} was kept. ${service.step}`);
   log(context, `resuming an interrupted upgrade (app ${hasApp}, prev ${hasPrevious})`);
   if (exists(context, context.layout.next)) {
-    return recovery(await resumeWindowsReinstall(context, journal));
+    const admission = validateStagedRelease(context);
+    if (!admission.ok) {
+      const state = serviceState.running ? 'running' : serviceState.registered ? 'stopped' : 'unregistered';
+      context.notes.push(`The upgrade was interrupted mid-swap. The Windows service is ${state}.`);
+      if (admission.configurationRefused) {
+        context.notes.push(admission.reason);
+        return recovery(finish(context, 'failed', 'Your saved configuration was kept.'));
+      }
+      return recovery(reinstallFailure(context, admission.reason));
+    }
+    return recovery(await resumeWindowsReinstall(context, journal, admission));
   }
   if (journal.state === 'reinstalling') {
-    return recovery(await resumeWindowsReinstall(context, journal));
+    return recovery(await resumeWindowsReinstall(context, journal, null));
   }
   if (hasApp && !hasPrevious) {
     const service = await restoreServiceIntent(context, journal);
@@ -692,11 +717,16 @@ async function completeFirstInstall(context) {
   if (!read.ok || read.journal.state !== 'reinstalling') return refuse(context, 'First-install intent is missing or invalid; rerun the installer.');
   const journal = read.journal;
   const service = await context.runtime.queryService();
+  const shouldRun = journal.wasRunning && !service.disabled;
   if (journal.wasRegistered && !service.registered) return reinstallFailure(context, 'The service was not registered.');
-  if (journal.wasRunning && !(await waitForWindowsReadiness(context))) return reinstallFailure(context, 'First setup did not become healthy.');
-  context.recovery.healthy = journal.wasRunning;
+  if (shouldRun && !(await waitForWindowsReadiness(context))) return reinstallFailure(context, 'First setup did not become healthy.');
+  context.recovery.healthy = shouldRun;
   removeJournal(context);
-  return finish(context, 'upgraded', journal.wasRunning ? 'Speakeasy setup completed and is running.' : 'Speakeasy setup completed; it was not started.');
+  if (journal.wasRunning && service.disabled) {
+    return finish(context, 'upgraded', 'Speakeasy setup completed. The service was kept disabled per your saved startup setting.');
+  }
+  if (!service.registered) return finish(context, 'upgraded', 'Setup completed without a Windows service. Run Configure from the Start Menu to create it.');
+  return finish(context, 'upgraded', shouldRun ? 'Speakeasy setup completed and is running.' : 'Speakeasy setup completed. The service was left stopped.');
 }
 
 function installFirstRelease(context) {
@@ -724,14 +754,9 @@ function reinstallFailure(context, reason) {
   return finish(context, 'failed', `${reason} The reinstall journal and saved configuration were kept. Run a complete repaired installer to replace the failed payload.`);
 }
 
-async function resumeWindowsReinstall(context, journal) {
+async function resumeWindowsReinstall(context, journal, admission) {
   const { app, next } = context.layout;
-  const replacing = exists(context, next);
-  if (replacing) {
-    const validation = validateStagedRelease(context);
-    if (!validation.ok) {
-      return reinstallFailure(context, `${validation.reason} The staged installer was not applied; use a complete repaired installer.`);
-    }
+  if (admission) {
     const service = await context.runtime.queryService();
     context.recovery.disabled = service.disabled === true;
     if (context.recovery.disabled) journal = Object.freeze({ ...journal, wasRunning: false });
@@ -742,7 +767,7 @@ async function resumeWindowsReinstall(context, journal) {
       }
     }
     const preservePrevious = journal.state !== 'reinstalling' && !exists(context, context.layout.previous);
-    journal = beginPayloadAttempt(context, journal, validation.preflight);
+    journal = beginPayloadAttempt(context, journal, admission.preflight);
     journal = Object.freeze({ ...journal, state: 'reinstalling' });
     publishWindowsSwapJournal(context, journal);
     if (exists(context, app)) {
@@ -755,7 +780,7 @@ async function resumeWindowsReinstall(context, journal) {
   if (!exists(context, app)) {
     return reinstallFailure(context, 'No reinstall payload is available; run a complete repaired installer.');
   }
-  if (!replacing) {
+  if (!admission) {
     const preflight = runWindowsMigrationPreflight(context, app);
     if (!preflight.ok) return reinstallFailure(context, preflight.reason);
     journal = beginPayloadAttempt(context, journal, preflight);
@@ -763,7 +788,10 @@ async function resumeWindowsReinstall(context, journal) {
   }
   journal = markPayloadApplied(context, journal);
   const setup = runReleaseBootstrap(context, app, { register: journal.wasRegistered, start: journal.wasRunning });
-  if (!setup.ok) return reinstallFailure(context, setup.reason);
+  if (!setup.ok) {
+    finishConfiguration(context, 'restore');
+    return reinstallFailure(context, setup.reason);
+  }
   if (journal.wasRunning && !(await waitForWindowsReadiness(context))) {
     return reinstallFailure(context, 'The reinstall payload did not become healthy.');
   }
@@ -777,7 +805,7 @@ async function resumeWindowsReinstall(context, journal) {
 
 async function reinstallOverPreservedData(context) {
   const validation = validateStagedRelease(context);
-  if (!validation.ok) return refuse(context, `${validation.reason} Run a complete repaired installer.`);
+  if (!validation.ok) return refuse(context, validation.reason);
   const { reinstallRegister, reinstallStart } = context.options;
   const directory = validation.preflight.directory;
   const journal = Object.freeze({
@@ -791,7 +819,7 @@ async function reinstallOverPreservedData(context) {
     snapshotsBefore: directory === null ? null : snapshotReceiptNames(context, directory)
   });
   publishWindowsSwapJournal(context, journal);
-  return resumeWindowsReinstall(context, journal);
+  return resumeWindowsReinstall(context, journal, validation);
 }
 
 export const WINDOWS_RECOVERY_TABLE = Object.freeze([
@@ -831,18 +859,28 @@ function retainUnreadableJournal(context) {
 
 async function observeWindowsUpgrade(context, journal) {
   const { layout } = context;
-  const service = await context.runtime.queryService();
+  let service;
+  try {
+    service = await context.runtime.queryService();
+  } catch (error) {
+    return { refusal: 'The Windows service startup policy could not be read. ' + error.message };
+  }
   if (!['registered', 'running', 'disabled'].every((key) => typeof service[key] === 'boolean')) throw new TypeError('Windows service observation requires registered, running and disabled booleans');
   const databasePath = readSelfHostedServerEnv(layout.serverEnvPath).SQLITE_PATH;
   const observed = { app: observePayload(context, layout.app), previous: observePayload(context, layout.previous),
     incoming: observePayload(context, layout.next), journal,
-    service: !service.registered ? 'absent' : service.disabled ? 'disabled' : service.running ? 'running' : 'stopped',
+    service: service.disabled ? 'disabled' : !service.registered ? 'absent' : service.running ? 'running' : 'stopped',
     database: databasePath !== undefined && exists(context, databasePath) ? 'present' : 'absent' };
   return { observed, service, decision: decideWindowsRecovery(observed) };
 }
 
 async function recoverUnrecordedWindowsUpgrade(context, { observed, service, decision }) {
   const { layout } = context;
+  const admission = decision.action === 'reinstall' ? validateStagedRelease(context) : null;
+  if (admission && !admission.ok) {
+    if (admission.configurationRefused) return refuse(context, admission.reason);
+    return finish(context, 'failed', `${admission.reason} The staged installer was not applied. Run a complete repaired installer.`);
+  }
   if (observed.journal === 'unreadable') retainUnreadableJournal(context);
   if (decision.action === 'refuse') return refuse(context, 'No complete installer payload is available. Your files and saved data were kept.');
   context.recovery.disabled = decision.disabled;
@@ -859,7 +897,7 @@ async function recoverUnrecordedWindowsUpgrade(context, { observed, service, dec
     wasRunning: decision.start && (service.registered || context.options.reinstallStart),
     snapshotDirectory: null, snapshotsBefore: null });
   publishWindowsSwapJournal(context, journal);
-  return resumeWindowsReinstall(context, journal);
+  return resumeWindowsReinstall(context, journal, admission);
 }
 
 async function stopDisabledWindowsService(context, observation) {
@@ -876,15 +914,22 @@ async function upgradeConfiguredRelease(context) {
   let recovered = { finished: null, intent: null };
   const read = exists(context, layout.journal) ? readWindowsSwapJournal(context) : null;
   const observation = await observeWindowsUpgrade(context, read === null ? 'absent' : read.ok ? read.journal.state : 'unreadable');
+  if (observation.refusal) {
+    if (!read?.ok) return refuse(context, observation.refusal);
+    context.notes.push('The upgrade was interrupted mid-swap. The current service state could not be determined.', observation.refusal);
+    return finish(context, 'failed', 'Check the service in Windows Services before retrying.');
+  }
   context.recovery.disabled = observation.decision.disabled;
-  const disabledStop = await stopDisabledWindowsService(context, observation);
-  if (disabledStop !== null) return disabledStop;
+  if (observation.decision.action === 'resume-recorded' || observation.observed.incoming === 'absent') {
+    const disabledStop = await stopDisabledWindowsService(context, observation);
+    if (disabledStop !== null) return disabledStop;
+  }
   if (observation.decision.action === 'resume-recorded') {
     if (observation.decision.disabled && read.journal.wasRunning) {
       read.journal = Object.freeze({ ...read.journal, wasRunning: false });
       publishWindowsSwapJournal(context, read.journal);
     }
-    recovered = await recoverInterruptedWindowsUpgrade(context, read.journal);
+    recovered = await recoverInterruptedWindowsUpgrade(context, read.journal, observation.service);
     if (recovered.finished !== null) {
       return recovered.finished;
     }
@@ -913,15 +958,11 @@ async function upgradeConfiguredRelease(context) {
   if (!validation.ok) {
     return refuse(context, validation.reason);
   }
-  const staged = runReleaseBootstrap(context, layout.next, { register: false, start: false });
-  if (!staged.ok) {
-    return refuse(context, staged.reason);
-  }
   const service = observation.service;
   context.recovery.disabled = service.disabled === true;
   const current = service.registered
     ? { wasRegistered: true, wasRunning: !context.recovery.disabled }
-    : { wasRegistered: context.options.reinstallRegister, wasRunning: context.options.reinstallStart };
+    : { wasRegistered: context.options.reinstallRegister, wasRunning: !service.disabled && context.options.reinstallStart };
   const directory = validation.preflight.directory;
   const journal = Object.freeze({
     schema: 3,
@@ -960,6 +1001,16 @@ export async function runWindowsSelfHostUpgrade(options, runtime) {
   log(context, `${options.mode} started: install root ${options.installRoot}, data root ${options.dataRoot}`);
   let outcome;
   try {
+    if (exists(context, windowsConfigurationJournal(context.layout.dataRoot))) {
+      finishConfiguration(context, 'cleanup');
+      if (windowsConfigurationNeedsRestore(context.layout.dataRoot)) {
+        const service = await runtime.queryService();
+        if (service.running && !(await callService(context, 'stopService')).ok) {
+          throw new Error('Stop the service to restore the saved configuration');
+        }
+        finishConfiguration(context, 'restore');
+      }
+    }
     outcome = options.mode === 'complete-install' ? await completeFirstInstall(context)
       : options.mode === 'install' && [context.layout.bootstrapStatePath, context.layout.serverEnvPath, context.layout.serviceConfigPath].some((file) => !exists(context, file))
         ? installFirstRelease(context) : await upgradeConfiguredRelease(context);
@@ -1029,12 +1080,8 @@ function createWindowsServiceControl({ dataRoot, serviceName }) {
   const wrapper = path.join(dataRoot, 'service', `${serviceName}.exe`);
   const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
   const queryService = () => {
-    const child = spawnSync('sc.exe', ['query', serviceName], { encoding: 'utf8', windowsHide: true });
-    const registered = child.status === 0;
-    const configuration = registered ? spawnSync('sc.exe', ['qc', serviceName], { encoding: 'utf8', windowsHide: true }) : null;
-    if (configuration !== null && configuration.status !== 0) throw new Error('The Windows service start policy could not be read. Run the installer again.');
-    return { registered, running: registered && !/STATE\s*:\s*\d+\s+STOPPED/u.test(child.stdout ?? ''),
-      disabled: registered && /START_TYPE\s*:\s*4\b/u.test(configuration.stdout ?? '') };
+    const { registered, running, startMode } = readWindowsServicePolicy(dataRoot, serviceName);
+    return { registered, running, disabled: startMode === 'disabled' };
   };
   const stopService = async () => {
     const attempts = [runWindowsCommand(wrapper, ['stopwait'])];

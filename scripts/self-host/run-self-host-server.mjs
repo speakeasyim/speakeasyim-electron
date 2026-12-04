@@ -6,7 +6,15 @@ import {
   shouldRunTlsAutomationBeforeServerStart
 } from '../../mediasoupServer/lib/selfHosted/tlsStartupPreflight.js';
 import { sweepOrphanedSelfHostWorkers } from '../../mediasoupServer/lib/selfHosted/mediasoupWorkerOrphanPreflight.js';
+import { finishWindowsConfigurationPublication } from '../../mediasoupServer/lib/selfHosted/windowsConfigurationPublication.js';
 import { readSelfHostedServerEnv } from '../../mediasoupServer/lib/selfHosted/serverEnvStore.js';
+
+export function readServiceMetadata(serviceConfigPath) {
+  const read = () => JSON.parse(fs.readFileSync(serviceConfigPath, 'utf8'));
+  const metadata = read();
+  if (metadata.platform === 'windows' && finishWindowsConfigurationPublication(metadata.paths.DATA_ROOT, 'startup')) return read();
+  return metadata;
+}
 
 export function buildLaunchEnvironment(metadata, baseEnv = process.env) {
   return {
@@ -59,7 +67,7 @@ export async function main(argv = process.argv.slice(2), baseEnv = process.env) 
     throw new Error('Missing required --service-config argument.');
   }
 
-  const metadata = JSON.parse(fs.readFileSync(serviceConfigPath, 'utf8'));
+  const metadata = readServiceMetadata(serviceConfigPath);
   const launchEnv = buildLaunchEnvironment(metadata, baseEnv);
   await ensureTlsBeforeServerStart(launchEnv);
   await sweepOrphanedSelfHostWorkers({ stage: 'launcher-preflight', env: launchEnv });

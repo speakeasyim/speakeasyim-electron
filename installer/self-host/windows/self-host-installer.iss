@@ -897,6 +897,7 @@ end;
 function GetFinishedText(): String;
 var
   ServiceText: String;
+  Lines: TArrayOfString;
 begin
   if (SetupOutcome = '') and SetupWasUpgrade then begin
     Result := 'The upgrade did not finish. Read the message shown during setup and ' +
@@ -910,14 +911,10 @@ begin
     Exit;
   end;
 
-  if SetupOutcome = 'upgraded' then
-    ServiceText := '{#SELFHOST_PRODUCT_NAME} was upgraded and keeps its settings.'
-  else if ShouldStartService() then
-    ServiceText := 'The server runs as the Windows service "{#SELFHOST_SERVICE_DISPLAY_NAME}" and starts by itself with this PC.'
-  else if ShouldRegisterService() then
-    ServiceText := 'The Windows service "{#SELFHOST_SERVICE_DISPLAY_NAME}" was created but not started. Start it from the Services app.'
+  if LoadStringsFromFile(GetEffectiveDataRoot() + '\logs\upgrade-message.txt', Lines) and (GetArrayLength(Lines) > 0) then
+    ServiceText := Lines[0]
   else
-    ServiceText := 'No Windows service was created. Run Configure {#SELFHOST_PRODUCT_NAME} from the Start Menu to create it.';
+    ServiceText := 'Setup completed. Check the service status in the Services app.';
 
   Result := ServiceText + #13#10 + #13#10 + GetPortsToForwardText() + #13#10 + #13#10;
   if FileExists(GetPortsToForwardPath()) then
@@ -1223,6 +1220,43 @@ begin
   end;
 end;
 
+function MoveFileEx(ExistingFileName, NewFileName: String; Flags: Cardinal): Boolean;
+  external 'MoveFileExW@kernel32.dll stdcall uninstallonly';
+
+procedure SaveServiceStartMode();
+var
+  Start, Delayed: Cardinal;
+  Mode, Directory, Target: String;
+begin
+  Directory := GetEffectiveDataRoot() + '\service';
+  Target := Directory + '\{#SELFHOST_SERVICE_NAME}.start-mode';
+  try
+    if not RegQueryDWordValue(HKLM, ServiceKey, 'Start', Start) then
+      RaiseException('The service startup setting could not be read.');
+    case Start of
+      0: Mode := 'boot';
+      1: Mode := 'system';
+      2: Mode := 'automatic';
+      3: Mode := 'manual';
+      4: Mode := 'disabled';
+    else
+      RaiseException('The service has an unknown startup setting.');
+    end;
+    if (Start = 2) and RegValueExists(HKLM, ServiceKey, 'DelayedAutoStart') then begin
+      if not RegQueryDWordValue(HKLM, ServiceKey, 'DelayedAutoStart', Delayed) then
+        RaiseException('The delayed startup setting could not be read.');
+      if Delayed = 1 then Mode := 'delayed-automatic';
+    end;
+    if not ForceDirectories(Directory) or not SaveStringToFile(Target + '.tmp', Mode, False) then
+      RaiseException('Could not write ' + Target);
+    if not MoveFileEx(Target + '.tmp', Target, 9) then
+      RaiseException('Could not replace ' + Target);
+  finally
+    if FileExists(Target + '.tmp') and not DeleteFile(Target + '.tmp') then
+      Log('Could not remove temporary startup setting at ' + Target + '.tmp');
+  end;
+end;
+
 function InitializeUninstall(): Boolean;
 var
   PromptResult: Integer;
@@ -1247,6 +1281,14 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then begin
+    if not UninstallDeleteAllData and RegKeyExists(HKLM, ServiceKey) then begin
+      try
+        SaveServiceStartMode();
+      except
+        Log('Could not save the service startup setting: ' + GetExceptionMessage());
+        SuppressibleMsgBox('The Windows service startup setting could not be saved. Uninstall will continue and keep your data. After reinstalling, check the startup type in Windows Services.', mbInformation, MB_OK, IDOK);
+      end;
+    end;
     TryRemoveService();
     if not RunFirewallRuleStep('Remove') then
       SuppressibleMsgBox('The Windows Firewall rules for {#SELFHOST_PRODUCT_NAME} could not be removed. Delete the rules in the group "{#SELFHOST_PRODUCT_NAME} ({#SELFHOST_SERVICE_NAME})" in Windows Defender Firewall with Advanced Security. Log: ' + GetFirewallLogPath(), mbError, MB_OK, IDOK);

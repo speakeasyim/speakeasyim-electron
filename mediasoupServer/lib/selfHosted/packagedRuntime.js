@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { finishWindowsConfigurationPublication, publishWindowsConfiguration } from './windowsConfigurationPublication.js';
 import dgram from 'dgram';
 import net from 'net';
 import path from 'path';
@@ -13,13 +14,15 @@ import {
 } from './bundledNodeRuntime.js';
 import {
   DEFAULT_WINSW_RELATIVE_PATH,
+  readWindowsServicePolicy,
   renderWindowsServiceWrapperXml
 } from './windowsServiceWrapper.js';
 import {
   DEFAULT_WIN_ACME_EXECUTABLE_NAME,
   DEFAULT_WIN_ACME_RELATIVE_PATH,
   prepareWindowsAcmeRuntimeBundle,
-  resolveBundledWindowsAcmeExecutable
+  resolveBundledWindowsAcmeExecutable,
+  verifyWindowsAcmeExecutableDigest
 } from './windowsAcmeClient.js';
 import {
   applyWindowsSecretDirectoryAcl,
@@ -689,18 +692,18 @@ function writePackagedSecretFile(filePath, contents, options = {}) {
   });
 }
 
-export function writePackagedServiceMetadata(options = {}) {
+export function writePackagedServiceMetadata(options = {}, stage = file => file) {
   const { serviceConfigPath, metadata } = buildPackagedServiceMetadata(options);
-  writePackagedSecretFile(serviceConfigPath, `${JSON.stringify(metadata, null, 2)}\n`, options);
+  writePackagedSecretFile(stage(serviceConfigPath), `${JSON.stringify(metadata, null, 2)}\n`, options);
   if (normalizePackagedPlatform(metadata.platform) === 'windows') {
     writePackagedSecretFile(
-      metadata.registration.windows.wrapperConfigPath,
+      stage(metadata.registration.windows.wrapperConfigPath),
       metadata.registration.windows.wrapperConfigContents,
       options
     );
   }
   writePackagedSecretFile(
-    metadata.registration.linux.unitPath,
+    stage(metadata.registration.linux.unitPath),
     metadata.registration.linux.unitContents,
     options
   );
@@ -788,13 +791,8 @@ function assertDataRootOutsideAppRoot(resolvedPaths, platform) {
 export async function bootstrapPackagedSelfHost(options = {}) {
   const profile = options.profile;
   const resolvedPaths = options.resolvedPaths || resolvePackagedRuntimeProfilePaths(profile, options);
-  ensurePackagedRuntimeDirectories(resolvedPaths, {
-    platform: profile.platform,
-    execFileSyncImpl: options.execFileSyncImpl,
-    powershellCommand: options.powershellCommand,
-    serviceAccount: 'NT AUTHORITY\\SYSTEM'
-  });
   assertDataRootOutsideAppRoot(resolvedPaths, profile.platform);
+  const windows = normalizePackagedPlatform(profile.platform) === 'windows';
 
   const env = {
     ...(options.env || process.env),
@@ -805,6 +803,9 @@ export async function bootstrapPackagedSelfHost(options = {}) {
     env,
     platform: profile.platform
   });
+  if (windows && !options.upgradePublication && !options.validateOnly) {
+    finishWindowsConfigurationPublication(resolvedPaths.DATA_ROOT, 'recover-bootstrap');
+  }
   const savedState = readSavedBootstrapState(runtimePaths);
   const savedListen = savedState?.network?.listen;
   const selectionOptions = {
@@ -830,7 +831,7 @@ export async function bootstrapPackagedSelfHost(options = {}) {
       preferredPortAvailable: false,
       candidatePorts: []
     };
-  const bundledWindowsAcmeExecutablePath = normalizePackagedPlatform(profile.platform) === 'windows'
+  const bundledWindowsAcmeExecutablePath = windows
     ? (
       options.windowsAcmeExecutablePath ||
       resolveBundledWindowsAcmeExecutable(resolvedPaths.APP_ROOT)
@@ -838,9 +839,9 @@ export async function bootstrapPackagedSelfHost(options = {}) {
     : null;
   const bootstrapInput = mapBootstrapInput({
     ...options,
-    tlsProvider: normalizePackagedPlatform(profile.platform) === 'windows' ? 'win-acme' : (options.tlsProvider || 'certbot'),
+    tlsProvider: windows ? 'win-acme' : (options.tlsProvider || 'certbot'),
     tlsChallengeType,
-    windowsAcmePath: normalizePackagedPlatform(profile.platform) === 'windows'
+    windowsAcmePath: windows
       ? path.join(options.windowsAcmeRuntimeRoot || runtimePaths.winAcmeDir, DEFAULT_WIN_ACME_EXECUTABLE_NAME)
       : bundledWindowsAcmeExecutablePath,
     acmeHttpLocalPort: acmeHttpSelection.localPort,
@@ -858,43 +859,66 @@ export async function bootstrapPackagedSelfHost(options = {}) {
   const publishBootstrapArtifacts = options.bootstrapArtifactsWriter
     ? () => options.bootstrapArtifactsWriter(bootstrapInput, bootstrapOptions)
     : prepareSelfHostedBootstrapArtifacts(bootstrapInput, bootstrapOptions);
-  const windowsAcmeRuntime = normalizePackagedPlatform(profile.platform) === 'windows'
-    ? prepareWindowsAcmeRuntimeBundle({
-      templateRoot: options.windowsAcmeTemplatePath || path.join(resolvedPaths.APP_ROOT, DEFAULT_WIN_ACME_RELATIVE_PATH),
-      runtimeRoot: options.windowsAcmeRuntimeRoot || runtimePaths.winAcmeDir,
-      settingsPath: options.windowsAcmeSettingsPath || runtimePaths.winAcmeSettingsPath,
-      clientName: options.windowsAcmeClientName || 'speakeasy-self-host',
-      configurationPath: options.windowsAcmeConfigurationPath || runtimePaths.winAcmeConfigDir,
-      logPath: options.windowsAcmeLogPath || runtimePaths.winAcmeLogsDir,
-      pemFilesPath: options.windowsAcmePemFilesPath || runtimePaths.certsDir
-    })
-    : null;
-  const bootstrapArtifacts = await Promise.resolve(publishBootstrapArtifacts());
-  const { serviceConfigPath, metadata } = writePackagedServiceMetadata({
-    ...options,
-    profile,
-    resolvedPaths,
-    bootstrapArtifacts,
-    windowsAcmeRuntime,
-    windowsAcmeExecutablePath: windowsAcmeRuntime?.executablePath || bundledWindowsAcmeExecutablePath
+  const templateRoot = options.windowsAcmeTemplatePath ?? path.join(resolvedPaths.APP_ROOT, DEFAULT_WIN_ACME_RELATIVE_PATH);
+  const queryPolicy = options.readWindowsServicePolicy ?? readWindowsServicePolicy;
+  const servicePolicy = windows ? queryPolicy(resolvedPaths.DATA_ROOT, options.serviceName ?? profile.service.name) : null;
+  const serviceStartMode = servicePolicy?.startMode ?? options.serviceStartMode;
+  if (options.validateOnly) {
+    if (windows) verifyWindowsAcmeExecutableDigest(path.join(templateRoot, DEFAULT_WIN_ACME_EXECUTABLE_NAME));
+    return;
+  }
+  ensurePackagedRuntimeDirectories(resolvedPaths, {
+    platform: profile.platform,
+    execFileSyncImpl: options.execFileSyncImpl,
+    powershellCommand: options.powershellCommand,
+    serviceAccount: 'NT AUTHORITY\\SYSTEM'
   });
-
-  return {
-    profile,
-    resolvedPaths,
-    bootstrapArtifacts,
-    windowsAcmeRuntime,
-    serviceConfigPath,
-    serviceMetadata: metadata,
-    summary: createPackagedRuntimeSummary({
+  const publish = async (stage) => {
+    const bootstrapArtifacts = await publishBootstrapArtifacts(stage);
+    const runtimeRoot = options.windowsAcmeRuntimeRoot ?? runtimePaths.winAcmeDir;
+    const settingsPath = options.windowsAcmeSettingsPath ?? runtimePaths.winAcmeSettingsPath;
+    const windowsAcmeRuntime = windows
+      ? prepareWindowsAcmeRuntimeBundle({
+        templateRoot,
+        runtimeRoot,
+        stage,
+        settingsPath,
+        clientName: options.windowsAcmeClientName || 'speakeasy-self-host',
+        configurationPath: options.windowsAcmeConfigurationPath || runtimePaths.winAcmeConfigDir,
+        logPath: options.windowsAcmeLogPath || runtimePaths.winAcmeLogsDir,
+        pemFilesPath: options.windowsAcmePemFilesPath || runtimePaths.certsDir
+      })
+      : null;
+    const { serviceConfigPath, metadata } = writePackagedServiceMetadata({
+      ...options,
+      serviceStartMode,
       profile,
       resolvedPaths,
       bootstrapArtifacts,
+      windowsAcmeRuntime,
+      windowsAcmeExecutablePath: windowsAcmeRuntime?.executablePath || bundledWindowsAcmeExecutablePath
+    }, stage);
+
+    return {
+      profile,
+      resolvedPaths,
+      bootstrapArtifacts,
+      windowsAcmeRuntime,
       serviceConfigPath,
-      metadata,
-      windowsAcmeRuntime
-    })
+      serviceMetadata: metadata,
+      summary: createPackagedRuntimeSummary({
+        profile,
+        resolvedPaths,
+        bootstrapArtifacts,
+        serviceConfigPath,
+        metadata,
+        windowsAcmeRuntime
+      })
+    };
   };
+  return windows
+    ? publishWindowsConfiguration(resolvedPaths.DATA_ROOT, publish, options.upgradePublication === true)
+    : publish(file => file);
 }
 
 export function loadPackagedRuntimeProfile(profilePath) {

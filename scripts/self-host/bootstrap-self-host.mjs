@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { registerWindowsService } from '../../mediasoupServer/lib/selfHosted/windowsServiceWrapper.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
@@ -129,10 +130,16 @@ async function main() {
     process.exit(0);
   }
 
+  if (args['register-windows-service']) {
+    const metadata = JSON.parse(fs.readFileSync(args['service-metadata-path'], 'utf8'));
+    console.log(JSON.stringify(registerWindowsService(metadata)));
+    return;
+  }
   const profile = loadPackagedRuntimeProfile(profilePath);
   const defaultOverrides = resolveDefaultRootOverrides(platform, process.env);
   const result = await bootstrapPackagedSelfHost({
     profile,
+    upgradePublication: args['upgrade-publication'] === true,
     repoRoot,
     env: process.env,
     publicHostname: args['public-hostname'] || args.publicHostname || args.domain,
