@@ -554,6 +554,7 @@ function reduceState(state, action) {
                             ...previous,
                             page: null,
                             historyLoaded: false,
+                            historyFromServer: false,
                             historyPageLoadedAt: null,
                             snapshotLoaded: false,
                             snapshotLoadedAt: null,
