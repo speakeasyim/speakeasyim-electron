@@ -1,3 +1,4 @@
+import { SocketClientError } from './SocketClientError.js';
 import Logger from './Logger.js';
 import { sendSocketMessage } from './socketMessageUtils.js';
 import { peerConnections } from './mediasoup/peerManager.js';
@@ -159,12 +160,10 @@ export async function rememberE2eeSocketDevice({
           .selectFrom('e2ee_devices')
           .select(['user_id'])
           .where('device_id', '=', normalizedDeviceId)
+          .where('user_id', '=', normalizedUserId)
           .executeTakeFirst();
         if (!owner) {
-          throw new Error('E2EE socket device binding requires a registered device');
-        }
-        if (String(owner.user_id) !== normalizedUserId) {
-          throw new Error('E2EE socket device binding requires a device owned by the authenticated user');
+          throw new SocketClientError('E2EE_DEVICE_NOT_REGISTERED', 'This device is not registered to your account.');
         }
         if (connection.retired) return;
         await trx
@@ -204,7 +203,12 @@ export async function rememberE2eeSocketDevice({
     }
     return { status: 'ready' };
   })();
-  return await observeSocketDeviceWork(connection, work);
+  connection.pending.add(work);
+  try {
+    return await work;
+  } finally {
+    connection.pending.delete(work);
+  }
 }
 
 export function listConnectedE2eeDevices() {
