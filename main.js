@@ -1208,7 +1208,13 @@ app.on('before-quit', (event) => {
     appQuitJoin = (async () => {
         await Promise.all([
             settleQuitPart('native-sender', (async () => {
-                await senderShutdown;
+                try {
+                    await senderShutdown;
+                } catch (error) {
+                    if (nativeSenderController.getProc() !== null) throw error;
+                    log.warn('[NativeSender] Continuing quit after sender closed with a shutdown error:', error.message);
+                    return;
+                }
                 if (mustAwaitSenderClose) {
                     log.debug('[NativeSender] Quit teardown complete (closed=true)');
                     nativeSenderController.markAppQuitTeardownDone();
