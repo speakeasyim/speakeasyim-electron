@@ -41,7 +41,9 @@ function isWindowsAbsolutePath(value) {
 }
 
 function getPathModuleForValue(value, platform) {
-  return isWindowsAbsolutePath(value) ? path.win32 : getPathModule(platform);
+  if (isWindowsAbsolutePath(value)) return path.win32;
+  if (path.sep === '/' && path.posix.isAbsolute(value)) return path.posix;
+  return getPathModule(platform);
 }
 
 export function isSelfHostedMode(env = process.env) {

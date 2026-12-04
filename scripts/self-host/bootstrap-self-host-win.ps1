@@ -3,6 +3,9 @@ param(
     [Parameter(ParameterSetName = 'ShowContract', Mandatory = $true)]
     [switch]$ShowContract,
 
+    [Parameter(ParameterSetName = 'Bootstrap')]
+    [switch]$UpgradePublication,
+
     [Parameter(ParameterSetName = 'Bootstrap', Mandatory = $true)]
     [string]$PublicHostname,
 
@@ -514,108 +517,6 @@ function ConvertTo-BooleanValue {
     }
 }
 
-function Read-JsonFile {
-    param([string]$Path)
-
-    if (-not (Test-Path -LiteralPath $Path)) {
-        throw "Expected JSON file does not exist: $Path"
-    }
-
-    return (Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json)
-}
-
-function Invoke-ScExe {
-    param([string[]]$Arguments)
-
-    & sc.exe @Arguments | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        throw "sc.exe failed with exit code $LASTEXITCODE."
-    }
-}
-
-function Invoke-ExternalCommand {
-    param(
-        [string]$FilePath,
-        [string[]]$Arguments = @(),
-        [switch]$IgnoreFailure
-    )
-
-    & $FilePath @Arguments | Out-Host
-    if ($LASTEXITCODE -ne 0 -and -not $IgnoreFailure) {
-        throw "Command failed with exit code ${LASTEXITCODE}: $FilePath $($Arguments -join ' ')"
-    }
-
-    return $LASTEXITCODE
-}
-
-function Remove-WindowsServiceIfExists {
-    param(
-        [string]$ServiceName,
-        [string]$WrapperExecutablePath
-    )
-
-    $existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-    if (-not $existing) {
-        return $false
-    }
-
-    try {
-        if ($existing.Status -ne 'Stopped') {
-            if ($WrapperExecutablePath -and (Test-Path -LiteralPath $WrapperExecutablePath)) {
-                Invoke-ExternalCommand -FilePath $WrapperExecutablePath -Arguments @('stopwait') -IgnoreFailure | Out-Null
-            } else {
-                Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
-            }
-        }
-    } catch {
-    }
-
-    if ($WrapperExecutablePath -and (Test-Path -LiteralPath $WrapperExecutablePath)) {
-        Invoke-ExternalCommand -FilePath $WrapperExecutablePath -Arguments @('uninstall') -IgnoreFailure | Out-Null
-    } else {
-        Invoke-ScExe @('delete', $ServiceName)
-    }
-
-    for ($attempt = 0; $attempt -lt 40; $attempt++) {
-        Start-Sleep -Milliseconds 250
-        $remaining = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-        if (-not $remaining) {
-            return $true
-        }
-    }
-
-    throw "Timed out waiting for service deletion: $ServiceName"
-}
-
-function Write-WindowsServiceWrapperFiles {
-    param(
-        [string]$WrapperTemplatePath,
-        [string]$WrapperExecutablePath,
-        [string]$WrapperConfigPath,
-        [string]$WrapperConfigContents
-    )
-
-    if (-not (Test-Path -LiteralPath $WrapperTemplatePath)) {
-        throw "WinSW template executable does not exist: $WrapperTemplatePath"
-    }
-
-    if ([string]::IsNullOrWhiteSpace($WrapperConfigContents)) {
-        throw "WinSW configuration contents were not generated for $WrapperConfigPath"
-    }
-
-    $wrapperDirectory = Split-Path -Parent $WrapperExecutablePath
-    if ($wrapperDirectory) {
-        New-Item -ItemType Directory -Path $wrapperDirectory -Force | Out-Null
-    }
-    $configDirectory = Split-Path -Parent $WrapperConfigPath
-    if ($configDirectory) {
-        New-Item -ItemType Directory -Path $configDirectory -Force | Out-Null
-    }
-
-    Copy-Item -LiteralPath $WrapperTemplatePath -Destination $WrapperExecutablePath -Force
-    Set-Content -LiteralPath $WrapperConfigPath -Value $WrapperConfigContents -Encoding UTF8
-}
-
 function Build-NodeBootstrapArgs {
     param(
         [string]$NodeCli,
@@ -726,68 +627,12 @@ function Build-NodeBootstrapArgs {
 
 function Register-WindowsServiceFromMetadata {
     param(
-        [string]$ServiceMetadataPath,
-        [string]$ServiceName,
-        [string]$ServiceDisplayName,
-        [string]$ServiceDescription
+        [string]$ServiceMetadataPath
     )
 
-    $metadata = Read-JsonFile -Path $ServiceMetadataPath
-    $serviceName = $ServiceName
-    if ($metadata.serviceName) { $serviceName = $metadata.serviceName }
-    elseif ($metadata.name) { $serviceName = $metadata.name }
-
-    $displayName = $ServiceDisplayName
-    if ($metadata.displayName) { $displayName = $metadata.displayName }
-
-    $description = $ServiceDescription
-    if ($metadata.description) { $description = $metadata.description }
-
-    $workingDirectory = $metadata.workingDirectory
-    if ($metadata.workingDirectory) { $workingDirectory = $metadata.workingDirectory }
-
-    $windowsRegistration = $metadata.registration.windows
-    if (-not $windowsRegistration) {
-        throw "Windows service registration metadata was not generated in $ServiceMetadataPath"
-    }
-
-    $wrapperTemplatePath = $windowsRegistration.wrapperTemplatePath
-    $wrapperExecutablePath = $windowsRegistration.wrapperExecutablePath
-    $wrapperConfigPath = $windowsRegistration.wrapperConfigPath
-    $wrapperConfigContents = $windowsRegistration.wrapperConfigContents
-
-    Remove-WindowsServiceIfExists -ServiceName $serviceName -WrapperExecutablePath $wrapperExecutablePath | Out-Null
-    Write-WindowsServiceWrapperFiles `
-        -WrapperTemplatePath $wrapperTemplatePath `
-        -WrapperExecutablePath $wrapperExecutablePath `
-        -WrapperConfigPath $wrapperConfigPath `
-        -WrapperConfigContents $wrapperConfigContents
-
-    Invoke-ExternalCommand -FilePath $wrapperExecutablePath -Arguments @('install') | Out-Null
-
-    return [pscustomobject]@{
-        serviceName = $serviceName
-        displayName = $displayName
-        description = $description
-        workingDirectory = $workingDirectory
-        binPath = $windowsRegistration.binPath
-        wrapperExecutablePath = $wrapperExecutablePath
-        wrapperConfigPath = $wrapperConfigPath
-    }
-}
-
-function Start-WindowsService {
-    param(
-        [string]$ServiceName,
-        [string]$WrapperExecutablePath
-    )
-
-    if ($WrapperExecutablePath -and (Test-Path -LiteralPath $WrapperExecutablePath)) {
-        Invoke-ExternalCommand -FilePath $WrapperExecutablePath -Arguments @('start') | Out-Null
-        return
-    }
-
-    Invoke-ScExe @('start', $ServiceName)
+    $result = & $NodeCommand $NodeCli '--register-windows-service' "--service-metadata-path=$ServiceMetadataPath"
+    if ($LASTEXITCODE -ne 0) { throw "Service registration failed with exit code $LASTEXITCODE" }
+    return ($result | ConvertFrom-Json)
 }
 
 function Invoke-SelfHostStartupPreflight {
@@ -914,6 +759,7 @@ try {
         -ServiceDescription $ServiceDescription `
         -ServiceMetadataPath $ServiceMetadataPath
 
+    if ($UpgradePublication) { $nodeArgs += '--upgrade-publication' }
     & $NodeCommand @nodeArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Node bootstrap CLI failed with exit code $LASTEXITCODE."
@@ -930,11 +776,7 @@ try {
             throw "Service metadata file was not generated: $ServiceMetadataPath"
         }
 
-        $registration = Register-WindowsServiceFromMetadata `
-            -ServiceMetadataPath $ServiceMetadataPath `
-            -ServiceName $ServiceName `
-            -ServiceDisplayName $ServiceDisplayName `
-            -ServiceDescription $ServiceDescription
+        $registration = Register-WindowsServiceFromMetadata -ServiceMetadataPath $ServiceMetadataPath
 
         Write-Host "Service registered: $($registration.serviceName)"
         Write-Host "Service binPath:    $($registration.binPath)"
@@ -943,16 +785,15 @@ try {
         Set-ItemProperty -Path $installRecordPath -Name 'DataRoot' -Value ([System.IO.Path]::GetFullPath($WindowsDataRoot).TrimEnd('\'))
         Set-ItemProperty -Path $installRecordPath -Name 'InstallRoot' -Value ([System.IO.Path]::GetFullPath($WindowsInstallRoot).TrimEnd('\'))
 
-        if ($StartService) {
+        if ($StartService -and $registration.startAllowed) {
             Invoke-SelfHostStartupPreflight `
                 -NodeCommand $NodeCommand `
                 -RepoRoot $RepoRoot `
                 -ServiceMetadataPath $ServiceMetadataPath
             Write-Host 'Startup TLS preflight passed.'
 
-            Start-WindowsService `
-                -ServiceName $registration.serviceName `
-                -WrapperExecutablePath $registration.wrapperExecutablePath
+            & $registration.wrapperExecutablePath start
+            if ($LASTEXITCODE -ne 0) { throw "Service start failed with exit code $LASTEXITCODE" }
             Write-Host "Service started:    $($registration.serviceName)"
         }
     } else {

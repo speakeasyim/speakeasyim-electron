@@ -845,15 +845,14 @@ export function prepareSelfHostedBootstrapArtifacts(input = {}, options = {}) {
     env[SELF_HOST_HOME_ENV_KEY] = options.selfHostedHome;
   }
 
-  const runtimePaths = getSelfHostedRuntimePaths({
-    env,
-    platform: options.platform,
-    homedir: options.homedir
-  });
+  const pathOptions = { env, platform: options.platform, homedir: options.homedir };
+  let runtimePaths = getSelfHostedRuntimePaths(pathOptions);
   const ambientBetterAuthSecrets = input.betterAuthSecrets || env.BETTER_AUTH_SECRETS;
   const savedState = readSavedBootstrapState(runtimePaths);
   const savedEnv = parseEnvFile(runtimePaths.envFilePath, savedState !== null);
   if (savedState) {
+    env.SQLITE_PATH = savedEnv.SQLITE_PATH;
+    runtimePaths = getSelfHostedRuntimePaths(pathOptions);
     const requiredValues = buildSelfHostedEnvFileValues({
       ...savedState,
       secrets: {
@@ -866,6 +865,7 @@ export function prepareSelfHostedBootstrapArtifacts(input = {}, options = {}) {
     if (savedState.ddns.tokenConfigured) {
       requiredKeys.add(getSelfHostDdnsProvider(savedState.ddns.provider)?.tokenFileEnvKey ?? 'DDNS_TOKEN_FILE');
     }
+    if (savedState.database.type === 'sqlite') requiredKeys.add('SQLITE_PATH');
     if (savedState.database.type === 'postgres') {
       requiredKeys.add('DATABASE_URL');
       requiredKeys.add('PGPASSWORD');
@@ -945,35 +945,35 @@ export function prepareSelfHostedBootstrapArtifacts(input = {}, options = {}) {
   const portStateWrite = resolveDerivedStateWrite(runtimePaths.portStatePath, portState, ['portRoles', 'requiredPortBindings', 'requiredPortRanges']);
   const ddnsStateWrite = resolveDerivedStateWrite(runtimePaths.ddnsStatePath, ddnsState, ['mode', 'provider', 'hostname']);
 
-  return function publishSelfHostedBootstrapArtifacts() {
+  return function publishSelfHostedBootstrapArtifacts(stage = file => file) {
     ensureSelfHostedRuntimeDirectories({
       env,
       platform: options.platform,
       homedir: options.homedir
     });
     if (ddnsTokenFile) {
-      writeDdnsTokenFile(ddnsTokenFile, ddnsToken, {
+      writeDdnsTokenFile(stage(ddnsTokenFile), ddnsToken, {
         platform: options.platform,
         execFileSyncImpl: options.execFileSyncImpl,
         powershellCommand: options.powershellCommand
       });
     } else if (fs.existsSync(runtimePaths.ddnsTokenPath)) {
-      fs.rmSync(runtimePaths.ddnsTokenPath, { force: true });
+      fs.rmSync(stage(runtimePaths.ddnsTokenPath), { force: true });
     }
-    writeSecretFile(runtimePaths.envFilePath, envFileContents, options);
+    writeSecretFile(stage(runtimePaths.envFilePath), envFileContents, options);
     if (adminBootstrapPasswordFile) {
-      writeSecretFile(adminBootstrapPasswordFile, `${adminBootstrapPassword}\n`, options);
+      writeSecretFile(stage(adminBootstrapPasswordFile), `${adminBootstrapPassword}\n`, options);
     } else if (fs.existsSync(resolvedAdminBootstrapPasswordFile)) {
-      fs.rmSync(resolvedAdminBootstrapPasswordFile, { force: true });
+      fs.rmSync(stage(resolvedAdminBootstrapPasswordFile), { force: true });
     }
-    fs.writeFileSync(runtimePaths.bootstrapConfigPath, `${JSON.stringify(toPersistedBootstrapState(publishedPlan), null, 2)}\n`, 'utf8');
+    fs.writeFileSync(stage(runtimePaths.bootstrapConfigPath), `${JSON.stringify(toPersistedBootstrapState(publishedPlan), null, 2)}\n`, 'utf8');
     for (const [filePath, stateWrite] of [
       [runtimePaths.ddnsStatePath, ddnsStateWrite],
       [runtimePaths.tlsStatePath, tlsStateWrite],
       [runtimePaths.portStatePath, portStateWrite]
     ]) {
       if (stateWrite.write) {
-        fs.writeFileSync(filePath, `${JSON.stringify(stateWrite.state, null, 2)}\n`, 'utf8');
+        fs.writeFileSync(stage(filePath), `${JSON.stringify(stateWrite.state, null, 2)}\n`, 'utf8');
       }
     }
 
