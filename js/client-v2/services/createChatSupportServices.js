@@ -18,6 +18,19 @@ const ENCRYPTED_ATTACHMENT_METADATA_FIELDS = Object.freeze([
     'ciphertextSha256'
 ]);
 
+async function requireSuccessfulAttachmentResponse(response) {
+    if (response.ok) return;
+    const error = Object.assign(new Error('Attachment download failed'), { code: 'ATTACHMENT_HTTP_STATUS', status: response.status });
+    if (response.status === 403 && /^application\/json\s*(?:;|$)/i.test(response.headers.get('content-type'))) {
+        const payload = await response.json().catch(() => null);
+        if (typeof payload?.code === 'string') {
+            error.serverCode = payload.code;
+            if (typeof payload.reason === 'string') error.details = { reason: payload.reason };
+        }
+    }
+    throw error;
+}
+
 function requireString(value, fieldName) {
     const normalized = (value ?? '');
     if (!normalized) {
@@ -928,7 +941,7 @@ export function createChatSupportServices(options) {
                 method: 'GET', credentials: 'omit', cache: 'no-store', signal: transfer.signal,
                 headers: { ...service._buildAuthHeaders('application/octet-stream'), ...extraHeaders }
             });
-            if (!response.ok) throw Object.assign(new Error('Attachment download failed'), { code: 'ATTACHMENT_HTTP_STATUS', status: response.status });
+            await requireSuccessfulAttachmentResponse(response);
             if (!response.body) throw new Error('Attachment download response has no stream');
             return transfer.stream(response);
         },
@@ -943,9 +956,7 @@ export function createChatSupportServices(options) {
                     ...(extraHeaders && typeof extraHeaders === 'object' ? extraHeaders : {})
                 }
             });
-            if (!response.ok) {
-                throw Object.assign(new Error('Attachment download failed'), { code: 'ATTACHMENT_HTTP_STATUS', status: response.status });
-            }
+            await requireSuccessfulAttachmentResponse(response);
             return await transfer.blob(response);
         },
         async _createEncryptedAttachmentDownloadAuthorization(attachmentId, metadata) {
