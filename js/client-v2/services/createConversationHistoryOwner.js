@@ -282,7 +282,7 @@ export function createConversationHistoryOwner(options = {}) {
 
     function hasLoadedRecentHistoryWindow(roomId, cutoffMs) {
         const conversation = getConversationRecord(getState(), roomId);
-        if (conversation?.historyLoaded !== true || conversation?.snapshotLoadStatus === 'failed' || conversation?.snapshotLoadStage === 'local-history') {
+        if (conversation?.historyFromServer !== true || conversation.snapshotLoadStatus === 'failed') {
             return false;
         }
         if (conversation?.page?.hasMoreBefore === false) {
@@ -300,6 +300,9 @@ export function createConversationHistoryOwner(options = {}) {
         if (conversation?.snapshotLoadStatus === 'failed' || conversation?.snapshotLoadRefusal) {
             return true;
         }
+        if (conversation?.historyLoaded === true && conversation.historyFromServer !== true) {
+            return true;
+        }
         if (hasLoadedConversationSnapshot(roomId)) {
             return false;
         }
@@ -313,7 +316,8 @@ export function createConversationHistoryOwner(options = {}) {
         operationGeneration,
         baseMessageMutationRevision,
         roomId,
-        remoteGeneration
+        remoteGeneration,
+        historyFromServer
     ) {
         if (!isCurrent(operationGeneration)) {
             return { status: 'superseded', reason: 'owner-retired' };
@@ -336,6 +340,7 @@ export function createConversationHistoryOwner(options = {}) {
                 receivedAt: new Date().toISOString(),
                 remoteGeneration,
                 baseMessageMutationRevision,
+                historyFromServer,
                 dto
             }
         });
@@ -453,7 +458,7 @@ export function createConversationHistoryOwner(options = {}) {
             }
 
             if (commandOptions.preload === true) {
-                if (!hasLoadedConversationSnapshot(context.roomId)) {
+                if (getConversationRecord(getState(), context.roomId)?.historyFromServer !== true || !hasLoadedConversationSnapshot(context.roomId)) {
                     const snapshot = await loadConversationSnapshot({
                         ...context,
                         limit: Number(commandOptions.limit || 50),
@@ -692,7 +697,8 @@ export function createConversationHistoryOwner(options = {}) {
                         operationGeneration,
                         projectionMutationRevision,
                         context.roomId,
-                        remoteGeneration
+                        remoteGeneration,
+                        !localOnly
                     );
                     if (acceptance.status === 'superseded') {
                         return acceptance;
@@ -820,7 +826,8 @@ export function createConversationHistoryOwner(options = {}) {
                 operationGeneration,
                 getMessageMutationRevision(getState(), context.roomId),
                 context.roomId,
-                remoteGeneration
+                remoteGeneration,
+                true
             );
             if (acceptance.status === 'superseded') {
                 return acceptance;

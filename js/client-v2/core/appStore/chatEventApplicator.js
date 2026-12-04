@@ -423,6 +423,7 @@ export function applyAcceptedChatEvent(state, payload = {}) {
                     page: dto.page || null,
                     historyLoaded: true,
                     snapshotLoaded: true,
+                    historyFromServer: payload.historyFromServer === true,
                     snapshotLoadedAt: eventSummary.receivedAt,
                     snapshotLoadStatus: 'idle',
                     snapshotLoadStage: conversationAccessDenial(previousConversation) ? 'refused' : null,
@@ -452,6 +453,7 @@ export function applyAcceptedChatEvent(state, payload = {}) {
                 conversations = ensureConversation(conversations, roomId, {
                     page: dto.page || null,
                     historyLoaded: true,
+                    historyFromServer: payload.historyFromServer === true && conversations.byId[roomId]?.historyFromServer === true,
                     historyPageLoadedAt: eventSummary.receivedAt,
                     undecryptableHistoryEventCount: Number(dto.undecryptableHistoryEventCount || 0),
                     lastEvent: eventSummary

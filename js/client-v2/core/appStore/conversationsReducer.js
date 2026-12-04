@@ -183,6 +183,7 @@ export function preserveClientV2ConversationState(payloadConversation, previousC
         'mlsReadinessUpdatedAt',
         'page',
         'historyLoaded',
+        'historyFromServer',
         'undecryptableHistoryEventCount',
         'retainedHistoryDrain',
         'historyPageLoadedAt',
@@ -251,6 +252,7 @@ export function denyConversationAccess(state, roomId, visibleCode = null) {
     const shownCode = visibleCode ?? (conversationRemovedByAdmin(conversation) ? ROOM_MEMBER_REMOVED_CODE : refusal.code);
     const chatShell = state.ui?.chatShell;
     if (conversation.localHistoryOnly === true && conversation.mlsReadiness === 'access_lost'
+        && conversation.historyFromServer !== true
         && conversation.mlsReadinessReason === shownCode && conversation.mlsReadinessError?.code === shownCode
         && conversation.snapshotLoadStage === 'refused' && conversation.snapshotLoadStatus === 'idle'
         && conversation.snapshotLoadError === null && conversation.snapshotLoadRefusal?.code === refusal.code
@@ -261,6 +263,7 @@ export function denyConversationAccess(state, roomId, visibleCode = null) {
         && ['unreadByRoom', 'mentionByRoom', 'badgesByRoom', 'searchByRoomId'].every(key => !Object.hasOwn(chatShell?.[key] ?? {}, roomId))) return state;
     const conversations = ensureConversation(state.conversations, roomId, {
         localHistoryOnly: true,
+        historyFromServer: false,
         mlsReadiness: 'access_lost',
         mlsReadinessReason: shownCode,
         mlsReadinessError: { code: shownCode, message: shownCode },
