@@ -266,7 +266,7 @@ function createLoggingRelays({
     if (!log || !log.transports || typeof log.create !== 'function') {
         throw new Error('[createLoggingRelays] missing dependency: log');
     }
-    if (!ipcMain || typeof ipcMain.on !== 'function') {
+    if (!ipcMain || typeof ipcMain.on !== 'function' || typeof ipcMain.handle !== 'function') {
         throw new Error('[createLoggingRelays] missing dependency: ipcMain');
     }
     if (typeof validateSender !== 'function') {
@@ -308,20 +308,42 @@ function createLoggingRelays({
     mainLogSink.route(mediasoupLogger);
     mediasoupLogger.transports.console.level = false;
 
-    ipcMain.on('log-to-file', (event, payload) => {
+    function writeLogBatch(event, records, ...extra) {
         if (!validateSender(event.senderFrame, 'log-to-file')) {
-            return;
+            throw new Error('Untrusted renderer file log batch');
         }
-
-        if (!Array.isArray(payload)) throw new TypeError('log-to-file requires a record batch');
-        for (const record of payload) {
-            if (!record || typeof record.message !== 'string') throw new TypeError('log-to-file requires string messages');
-            const { message, logType } = record;
-            if (logType === 'mediasoup') {
-                mediasoupLogger.info(message);
-            } else {
-                rendererLogger.info(message);
+        if (extra.length || !Array.isArray(records) || Object.keys(records).length !== records.length) {
+            throw new TypeError('Expected one renderer file log batch');
+        }
+        for (const record of records) {
+            if (!record || Array.isArray(record) || Object.keys(record).length !== 2
+                || !Object.hasOwn(record, 'message') || typeof record.message !== 'string'
+                || !Object.hasOwn(record, 'logType') || (record.logType !== 'renderer' && record.logType !== 'mediasoup')) {
+                throw new TypeError('Invalid renderer file log batch record');
             }
+        }
+        for (const { message, logType } of records) {
+            const logger = logType === 'mediasoup' ? mediasoupLogger : rendererLogger;
+            logger.info(message);
+        }
+        return true;
+    }
+
+    function receiveLogBatch(event, ...args) {
+        try {
+            return writeLogBatch(event, ...args);
+        } catch (error) {
+            log.error('[RendererLog] Batch failed:', error);
+            throw error;
+        }
+    }
+
+    ipcMain.handle('log-to-file', receiveLogBatch);
+    ipcMain.on('log-to-file', (event, ...args) => {
+        try {
+            event.returnValue = receiveLogBatch(event, ...args);
+        } catch {
+            event.returnValue = false;
         }
     });
 

@@ -278,10 +278,10 @@ export class LoggerFactory {
         consoleMethod.call(this.consoleObject, message);
     }
 
-    logToFile(message, logType, electronBridge = null) {
+    logToFile(message, source, electronBridge = null) {
         const sinkBridge = electronBridge || this.getElectronBridge();
         if (sinkBridge && typeof sinkBridge.logToFile === 'function') {
-            sinkBridge.logToFile(message, logType);
+            sinkBridge.logToFile(message, source === 'mediasoup' ? 'mediasoup' : 'renderer');
         }
     }
 }
