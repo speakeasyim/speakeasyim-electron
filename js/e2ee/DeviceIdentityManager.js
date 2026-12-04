@@ -3357,18 +3357,17 @@ export class DeviceIdentityManager {
     }
 
     _setLinkingState(patch) {
-        const nextPendingLinkRequests = Object.prototype.hasOwnProperty.call(patch, 'pendingLinkRequests')
-            ? patch.pendingLinkRequests
-            : this._linkingState.pendingLinkRequests;
-        const nextTrustedDevices = Object.prototype.hasOwnProperty.call(patch, 'trustedDevices')
-            ? patch.trustedDevices
-            : this._linkingState.trustedDevices;
+        const next = { heldElsewhere: false, ...this._linkingState, ...patch };
+        if (next.trustedDevices.length > 0 && next.finishedDeviceRevocations.length > 0) {
+            const trustedIds = new Set(next.trustedDevices.map(device => device.deviceId));
+            if (next.finishedDeviceRevocations.some(id => trustedIds.has(id))) {
+                next.finishedDeviceRevocations = Object.freeze(next.finishedDeviceRevocations.filter(id => !trustedIds.has(id)));
+            }
+        }
         this._linkingState = Object.freeze({
-            heldElsewhere: false,
-            ...this._linkingState,
-            ...patch,
-            pendingLinkRequests: Object.freeze([...nextPendingLinkRequests]),
-            trustedDevices: Object.freeze([...nextTrustedDevices])
+            ...next,
+            pendingLinkRequests: Object.freeze([...next.pendingLinkRequests]),
+            trustedDevices: Object.freeze([...next.trustedDevices])
         });
         this.dispatchGlobalEvent(this.createCustomEvent(DEVICE_LINKING_STATE_CHANGED_EVENT, {
             detail: this._linkingState

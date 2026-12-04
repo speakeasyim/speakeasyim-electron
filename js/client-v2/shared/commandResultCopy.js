@@ -1,5 +1,5 @@
 import { ROOM_CLASSIFICATION_UNAVAILABLE_CODE } from './plaintextForumWriteAdmission.js';
-import { isExpectedPreconditionError, FORUM_TARGET_UNAVAILABLE_CODE, ROOM_CLASSIFICATION_REFUSED_CODE, CONVERSATION_REPLY_REFUSED_CODE, RETAINED_ROOM_HISTORY_PENDING_CODE, ATTACHMENT_NOT_FOUND_CODE } from './preconditionErrorCodes.js';
+import { isExpectedPreconditionError, FORUM_TARGET_UNAVAILABLE_CODE, ROOM_CLASSIFICATION_REFUSED_CODE, CONVERSATION_REPLY_REFUSED_CODE, RETAINED_ROOM_HISTORY_PENDING_CODE, ATTACHMENT_NOT_FOUND_CODE, DEVICE_REVOKED_CODE, DEVICE_ACCESS_REFUSAL_CODES } from './preconditionErrorCodes.js';
 import { ATTACHMENT_UPLOAD_REFUSAL_CODES, CONVERSATION_ACCESS_DENIED_CODE, ROOM_MLS_STATE_REFUSAL_CODES, ROOM_MEMBER_REMOVED_CODE } from '../../../shared/e2eeDeliveryContract.mjs';
 import { ROOM_MLS_OLD_DEVICE_REPLACEMENT_PENDING_CODE } from '../../../shared/roomAuthorityTransitionContract.mjs';
 import { AUTH_LOGIN_FAILURE_CODES } from '../../../shared/authLoginFailureContract.mjs';
@@ -29,7 +29,7 @@ const refusalCopy = Object.freeze({
     OUTBOX_WRITE_FAILED: notice('Could not save on this device. Your text has not been cleared.'),
     CONVERSATION_ACCESS_DENIED: notice('You no longer have access to this conversation. Ask its owner or an admin to add you again.'),
     E2EE_ROOM_AUTHORITY_RETIRED: notice('This conversation is reconnecting. Try again in a moment.', true),
-    E2EE_DEVICE_REVOKED: notice("This device was removed from your account, so it can't change this conversation."),
+    [DEVICE_REVOKED_CODE]: notice("This device was removed from your account, so it can't change this conversation."),
     E2EE_DEVICE_PENDING_LINK: notice('Link this device before sending messages.'),
     E2EE_ROOM_MLS_OLD_DEVICE_REPLACEMENT_PENDING: notice('Your device change is still finishing. Try again in a moment.', true)
 });
@@ -151,12 +151,15 @@ const fileUnavailableCopy = notice('This file is no longer available.');
 
 export function describeAttachmentDownloadFailure(error) {
     if (error instanceof TypeError || error?.code === 'OFFLINE') return notice("Download failed: you're offline or the server can't be reached. Try again.", true);
+    const forbidden = error?.code === 'ATTACHMENT_HTTP_STATUS' && error.status === 403;
+    const code = forbidden ? error.serverCode : error?.code;
+    if (DEVICE_ACCESS_REFUSAL_CODES.has(code)) return notice('This device no longer has access to this file. Open it on a trusted device.');
+    if (code === CONVERSATION_ACCESS_DENIED_CODE && error.details?.reason === ROOM_MEMBER_REMOVED_REFUSAL_REASON) return refusalCopy[ROOM_MEMBER_REMOVED_CODE];
+    if (forbidden || code === CONVERSATION_ACCESS_DENIED_CODE) return fileAccessLostCopy;
     if (error?.code === 'ATTACHMENT_HTTP_STATUS') {
-        if (error.status === 403) return fileAccessLostCopy;
         if ([404, 410].includes(error.status)) return fileUnavailableCopy;
         return notice('Download failed. Try again.', true);
     }
-    if (error?.code === CONVERSATION_ACCESS_DENIED_CODE) return error.details?.reason === ROOM_MEMBER_REMOVED_REFUSAL_REASON ? refusalCopy[ROOM_MEMBER_REMOVED_CODE] : fileAccessLostCopy;
     if (error?.code === ATTACHMENT_NOT_FOUND_CODE) return fileUnavailableCopy;
     if (error instanceof Error) return notice("This file couldn't be decrypted on this device.");
     throw new TypeError('Invalid attachment failure');
